@@ -93,7 +93,7 @@ a { color: inherit; text-decoration: none; }
 .btn-small { padding: 8px 14px; font-size: 12px; }
 
 /* ---------- hero ---------- */
-.hero { position: relative; height: 1250vh; }
+.hero { position: relative; height: 1100vh; }
 .stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: #141c28; }
 #chip { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
 .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 50%, rgba(6,9,14,.7) 100%); }

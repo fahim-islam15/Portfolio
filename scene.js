@@ -13,7 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=19';
+} from './textures.js?v=20';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -792,47 +792,6 @@ scene.add(inside.root);
 const INK = new THREE.Color('#06080c'), HEATFOG = new THREE.Color('#2a0a06');
 let lastFlick = 0;
 
-/* ------------------------------------------------------------------
-   08: THE WHOLE CHIP. Dissolve out of the transistor aisle, then pull
-   back to reveal the heated die sitting in its package and socket.
-   ------------------------------------------------------------------ */
-const PKG = new THREE.Vector3(Wc.x + 2600, 0, Wc.y);
-function buildPackage() {
-  const g = new THREE.Group(); g.position.copy(PKG); g.visible = false;
-  const D = DIE_MM, dieTex = waferMat.uniforms.tDie.value;
-  const darkMetal = new THREE.MeshStandardMaterial({ color: '#1a1e26', metalness: 0.75, roughness: 0.35 });
-  const substrate = new THREE.Mesh(new THREE.BoxGeometry(D * 1.9, 1.6, D * 1.9), new THREE.MeshStandardMaterial({ color: '#111318', roughness: 0.55, metalness: 0.25 }));
-  substrate.position.y = -0.8; g.add(substrate);
-  // the die: textured top, glowing warm with heat
-  const side = new THREE.MeshStandardMaterial({ color: '#2b2442', metalness: 0.5, roughness: 0.4 });
-  const top = new THREE.MeshStandardMaterial({
-    map: dieTex, color: '#b9a6ff', roughness: 0.32, metalness: 0.35,
-    emissive: new THREE.Color('#ff4a22'), emissiveMap: dieTex, emissiveIntensity: 0.45,
-  });
-  const die = new THREE.Mesh(new THREE.BoxGeometry(D, 0.7, D), [side, side, top, side, side, side]);
-  die.position.y = 0.35; g.add(die);
-  // heat halo around the die edge
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#ff4020', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
-  halo.scale.set(D * 2.1, D * 2.1, 1); halo.position.y = 0.2; g.add(halo);
-  // socket frame
-  const S = D * 1.9 + 8, t = 4, h = 5;
-  [[0, -(S - t) / 2, S, t], [0, (S - t) / 2, S, t], [-(S - t) / 2, 0, t, S - 2 * t], [(S - t) / 2, 0, t, S - 2 * t]].forEach(([x, z, w, d]) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), darkMetal); b.position.set(x, h / 2 - 1.6, z); g.add(b);
-  });
-  // polished retention rail + screws, like the reference shot
-  const chromeRail = new THREE.MeshStandardMaterial({ color: '#e9ecf0', metalness: 1, roughness: 0.12, envMap: studioEnv, envMapIntensity: 1.5 });
-  const rail = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, S * 1.3, 32), chromeRail);
-  rail.rotation.x = Math.PI / 2; rail.position.set(S / 2 + 4, 3.5, 0); g.add(rail);
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const sc = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 1, 6), chromeRail);
-    sc.position.set(x * (S / 2 - t / 2), h - 1.1, z * (S / 2 - t / 2)); g.add(sc);
-  }
-  const base = new THREE.Mesh(new THREE.BoxGeometry(S * 3, 2, S * 3), new THREE.MeshStandardMaterial({ color: '#0d1016', roughness: 0.7, metalness: 0.3 }));
-  base.position.y = -2.6; g.add(base);
-  return { g, top, halo };
-}
-const pkg = buildPackage();
-scene.add(pkg.g);
 scene.add(field.root);
 
 /* ------------------------------------------------------------------
@@ -888,7 +847,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'INSIDE THE CHIP', 'THE WHOLE CHIP'];
+const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'INSIDE THE CHIP'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
@@ -1030,16 +989,12 @@ function frame(now) {
 
   // ---- 07: inside the chip (hard cut hidden under a fade to black) ----
   const inK = sstep(0.862, 0.918, pRaw);
-  const iq = sstep(0.888, 0.955, pRaw);
-  const pkK = sstep(0.944, 0.966, pRaw);                 // dissolve: aisle → packaged die
-  const pq = sstep(0.958, 1, pRaw);
-  const pkMode = pkK > 0.5;
-  const flash2 = sstep(0, 1, 1 - Math.abs(2 * pkK - 1));
+  const iq = sstep(0.888, 1, pRaw);                     // the heat-filled aisle is the ending
+  const pkMode = false, flash2 = 0;
   let hudDist = dist;
   const blackFlash = sstep(0, 1, 1 - Math.abs(2 * inK - 1));
   const inMode = inK > 0.5;
   inside.root.visible = inMode && !pkMode;
-  pkg.g.visible = pkMode;
   wafer.visible = edge.visible = tool.visible = !pkMode;
   if (blackFlash > 0.001 && !inMode) {
     scene.fog.color.lerp(INK, blackFlash); scene.background.copy(scene.fog.color);
@@ -1092,24 +1047,6 @@ function frame(now) {
     hudDist = 0.012;
     waferMat.uniforms.uFogN.value = scene.fog.near; waferMat.uniforms.uFogF.value = scene.fog.far;
   }
-  if (pkMode) {
-    field.root.visible = false; stack.root.visible = false; sem.root.visible = false; column.visible = false; multi.g.visible = false;
-    const e2 = pq * pq * (3 - 2 * pq);
-    const pd = lerp(7, 64, e2);
-    const pdir = _a.set(lerp(0.1, 0.42, e2), 1, lerp(0.22, 0.85, e2)).normalize();
-    pdir.applyAxisAngle(yAxis, lerp(-0.35, 0.25, e2) - pmx * 0.08);
-    camera.clearViewOffset();
-    camera.position.copy(PKG).addScaledVector(pdir, pd);
-    camera.lookAt(PKG.x, 0, PKG.z);
-    camera.near = pd * 0.02; camera.far = pd * 60; camera.updateProjectionMatrix();
-    scene.fog.color.copy(INK);
-    scene.background.copy(scene.fog.color);
-    scene.fog.near = lerp(pd * 1.6, pd * 0.05, flash2); scene.fog.far = lerp(pd * 6, pd * 0.5, flash2);
-    hemi.intensity = 0.45;
-    const pulse = reduceMotion ? 0 : Math.sin(now * 0.002) * 0.08;
-    pkg.top.emissiveIntensity = 0.45 + pulse; pkg.halo.material.opacity = 0.5 + pulse;
-    hudDist = pd;
-  }
 
   // ---- e-beam column, hero beam, multibeam, SEM scan ----
   const lift = sstep(0.2, 0.31, p) * 1300;
@@ -1157,7 +1094,6 @@ function frame(now) {
   if (hint) hint.style.opacity = (1 - sstep(0.01, 0.05, p)).toFixed(3);
   let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
   if (inK > 0.5) lvl = 6;
-  if (pkMode) lvl = 7;
   ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
   if (legend) legend.classList.toggle('show', lvl >= 5);
   const fov = 2 * hudDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
