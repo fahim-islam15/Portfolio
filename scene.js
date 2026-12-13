@@ -1,7 +1,7 @@
 /* =====================================================================
    Photoreal scroll-driven silicon zoom (three.js)
    wafer in chuck  →  die  →  CPU block  →  standard cells  →  3D FinFET +
-   silver-metal interconnect stack that lifts out of the chip.
+   copper interconnect stack that lifts out of the chip.
    World units: millimetres. The target cell sits at the world origin so
    float precision holds all the way down to nanometres.
    ===================================================================== */
@@ -238,7 +238,7 @@ const waferMat = new THREE.ShaderMaterial({
       float lum = dot(albedo, vec3(0.3, 0.55, 0.15));
       vec3 dieCol = albedo * (0.55 + film * 0.75) + dif * (0.2 + prm.r) * (0.18 + lum * 0.9) + spec * F;
       dieCol = mix(dieCol, albedo * (env * 1.8 + sb * 3.2) + dif * 0.12, prm.g * 0.85);
-      vec3 cu = vec3(0.80, 0.82, 0.86);
+      vec3 cu = vec3(0.86, 0.52, 0.32);
       dieCol = mix(dieCol, cu * (0.32 + env * 0.9 + sb * 2.6) + dif * 0.1, pmesh * 0.55);
 
       vec3 scribe = vec3(0.36, 0.38, 0.42) + spec * F * 1.4 + dif * 0.08;
@@ -331,9 +331,9 @@ function buildStack() {
     si: M({ color: '#3a4150', metalness: 0.3, roughness: 0.5 }),
     fin: M({ color: '#9aa3b8', metalness: 0.6, roughness: 0.3 }),
     gate: M({ color: '#b43a50', metalness: 0.55, roughness: 0.36 }),
-    w: M({ color: '#7c838e', metalness: 1, roughness: 0.3 }),
-    cu: M({ color: '#eceff3', metalness: 1, roughness: 0.16 }),
-    cu2: M({ color: '#cfd4db', metalness: 1, roughness: 0.22 }),
+    w: M({ color: '#d6dae1', metalness: 1, roughness: 0.2 }),
+    cu: M({ color: '#e39462', metalness: 1, roughness: 0.22 }),
+    cu2: M({ color: '#d98650', metalness: 1, roughness: 0.27 }),
     ox: new THREE.MeshPhysicalMaterial({ color: '#b5cbff', metalness: 0, roughness: 0.06, transparent: true, opacity: 0.08, depthWrite: false }),
   };
   const layers = [];
@@ -416,11 +416,11 @@ function crossSectionTexture() {
   x.fillStyle = '#b43a50'; for (let i = 6; i < 1024; i += 38) x.fillRect(i, Y(0.64), 13, Y(0.4) - Y(0.64));
   const row = (y0, y1, w, pitch, col) => { x.fillStyle = col; for (let i = (pitch - w) / 2; i < 1024; i += pitch) if (r() < 0.82) x.fillRect(i, Y(y1), w, Y(y0) - Y(y1)); };
   row(0.55, 1.05, 4, 38, '#d6dae1');
-  row(1.07, 1.42, 10, 26, '#dfe3e8');
+  row(1.07, 1.42, 10, 26, '#e39462');
   row(1.42, 1.75, 5, 52, '#d6dae1');
-  row(1.75, 2.2, 13, 34, '#dfe3e8');
+  row(1.75, 2.2, 13, 34, '#e39462');
   row(2.2, 2.55, 6, 68, '#d6dae1');
-  row(2.55, 3.15, 20, 60, '#c8cdd4');
+  row(2.55, 3.15, 20, 60, '#d98650');
   x.fillStyle = 'rgba(170,195,255,.28)'; [1.05, 1.73, 2.53, 3.53].forEach((y) => x.fillRect(0, Y(y), 1024, 2));
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
   return t;
@@ -451,8 +451,8 @@ function buildField(lite) {
   });
 
   const floor = new THREE.Mesh(box, stack.mat.si); floor.position.set(0, -1.6, 0); floor.scale.set(2 * HOLE, 0.8, 2 * HOLE); floor.receiveShadow = true; inner.add(floor);
-  const fieldCu = new THREE.MeshStandardMaterial({ color: '#aeb4bd', metalness: 1, roughness: 0.3 });
-  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c9ced6', metalness: 1, roughness: 0.24 });
+  const fieldCu = new THREE.MeshStandardMaterial({ color: '#a9653c', metalness: 1, roughness: 0.4 });
+  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c27a47', metalness: 1, roughness: 0.32 });
   const m4 = [], v4 = [], m5 = [];
   const thin = (x, z) => r() < 1 - 0.55 * clamp((Math.hypot(x, z) - 120) / (EXT - 120), 0, 1);
   const seg4 = (x, z0, z1) => {
@@ -722,6 +722,75 @@ const sem = buildSEM(small);
 scene.add(sem.root);
 const DEF = { x: sem.dx * 0.001, z: sem.dz * 0.001 };
 const DARK = new THREE.Color('#0b1017'), SEMGRAY = new THREE.Color('#a4a8ae');
+
+/* ------------------------------------------------------------------
+   INSIDE THE CHIP: ground-level fly-through of the transistor layer.
+   Switches flick on/off, current climbs the vias into the metal
+   ceiling, and the floor heats up red. Built in µm, scaled to mm.
+   ------------------------------------------------------------------ */
+function textSprite(text) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const x = c.getContext('2d');
+  x.font = '600 30px "JetBrains Mono", monospace'; x.fillStyle = '#e8eefc'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, 128, 32);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+}
+function buildInterior(lite) {
+  const root = new THREE.Group(); root.scale.setScalar(0.001); root.visible = false;
+  const r = rng(1357), box = new THREE.BoxGeometry(1, 1, 1);
+  const PX = 1.4, PZ = 1.8, I0 = lite ? -8 : -12, I1 = -I0, J0 = lite ? -16 : -22, J1 = 6;
+  const CEIL = 4.1;
+  const floorMat = new THREE.MeshStandardMaterial({ color: '#191c22', roughness: 0.55, metalness: 0.2, emissive: new THREE.Color('#ff2a10'), emissiveIntensity: 0 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), floorMat);
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.01; floor.receiveShadow = true; root.add(floor);
+  const blockMat = new THREE.MeshStandardMaterial({ color: '#6c727c', roughness: 0.45, metalness: 0.35, emissive: new THREE.Color('#ff3010'), emissiveIntensity: 0 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: '#8d939d', metalness: 0.9, roughness: 0.3 });
+  const gateMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  const blocks = [], gates = [], pillars = [], lines = [], straps = [];
+  for (let i = I0; i <= I1; i++) for (let j = J0; j <= J1; j++) {
+    const x = i * PX, z = j * PZ;
+    blocks.push([x, 0.16, z, 1.0, 0.3, 0.75]);
+    gates.push([x, 0.36, z, 0.2, 0.42, 0.95]);
+    if (i === 0) continue;                                  // keep a clear aisle for the camera
+    const n = r() < 0.3 ? 2 : 1;
+    for (let k = 0; k < n; k++) pillars.push({ x: x + (k ? 0.32 : -0.32) * (n - 1) + (n === 1 ? (r() - 0.5) * 0.4 : 0), z: z + (r() - 0.5) * 0.3 });
+  }
+  for (let j = J0; j <= J1; j++) lines.push([0, CEIL + 0.18, j * PZ + 0.25, (I1 - I0 + 2) * PX, 0.36, 0.38]);
+  for (let i = I0; i <= I1; i += 2) straps.push([i * PX, CEIL + 0.75, (J0 + J1) / 2 * PZ, 0.6, 0.5, (J1 - J0 + 2) * PZ]);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+  const inst = (items, mat, map = (b) => b) => {
+    const im = new THREE.InstancedMesh(box, mat, items.length);
+    items.forEach((it, idx) => { const b = map(it); pv.set(b[0], b[1], b[2]); sv.set(b[3], b[4], b[5]); m4.compose(pv, q, sv); im.setMatrixAt(idx, m4); });
+    im.castShadow = true; im.receiveShadow = true; root.add(im); return im;
+  };
+  inst(blocks, blockMat);
+  const gateMesh = inst(gates, gateMat);
+  const OFF = new THREE.Color('#3b414b'), ON = new THREE.Color('#d6e4ff');
+  for (let k = 0; k < gates.length; k++) gateMesh.setColorAt(k, OFF);
+  inst(pillars, pillarMat, (p) => [p.x, (CEIL + 0.3) / 2, p.z, 0.13, CEIL - 0.3, 0.13]);
+  inst(lines, stack.mat.cu2);
+  inst(straps, stack.mat.cu);
+
+  // current: glowing particles that climb a via, then run along the ceiling
+  const NP = lite ? 260 : 520;
+  const parts = [];
+  const pos = new Float32Array(NP * 3);
+  const nearP = pillars.filter((pl) => Math.abs(pl.x) < 5.2 && pl.z > -26 && pl.z < 5);   // along the camera's path
+  for (let k = 0; k < NP; k++) parts.push({ p: nearP[Math.floor(r() * nearP.length)], ph: r(), sp: 0.18 + r() * 0.25 });
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pm = new THREE.PointsMaterial({ map: glowTex, color: '#e4eeff', size: 11, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const points = new THREE.Points(pg, pm); points.frustumCulled = false; root.add(points);
+
+  const labels = { sw: textSprite('SWITCH'), cur: textSprite('CURRENT'), heat: textSprite('HEAT') };
+  labels.sw.position.set(-0.45, 1.05, -5.5); labels.cur.position.set(0.5, 2.4, -9.5); labels.heat.position.set(0, 0.75, -14);
+  Object.values(labels).forEach((s) => { s.scale.set(0.72, 0.18, 1); root.add(s); });
+  return { root, gateMesh, gates, OFF, ON, parts, pos, pg, pm, floorMat, blockMat, labels, CEIL };
+}
+const inside = buildInterior(small);
+scene.add(inside.root);
+const INK = new THREE.Color('#06080c'), HEATFOG = new THREE.Color('#2a0a06');
+let lastFlick = 0;
 scene.add(field.root);
 
 /* ------------------------------------------------------------------
@@ -777,7 +846,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + METAL STACK'];
+const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'INSIDE THE CHIP'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
@@ -856,7 +925,8 @@ function frame(now) {
   sp = reduceMotion ? tp : sp + (tp - sp) * (1 - Math.exp(-dt / 140));
   if (Math.abs(tp - sp) < 1e-6) sp = tp;
   if (hero.getBoundingClientRect().bottom <= 0) return;
-  const p = sp;
+  const pRaw = sp;
+  const p = Math.min(pRaw / 0.86, 1);          // stages 01–06 live in the first 86% of the scroll
 
   pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
   const cam = cameraAt(p);
@@ -869,7 +939,8 @@ function frame(now) {
 
   const aspect = W / H;
   const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
-  const dist = cam.dist * fit;
+  const dive = sstep(0.845, 0.888, sp);                       // fly into the stack before the cut
+  const dist = cam.dist * fit * lerp(1, 0.32, dive * dive);
   camera.position.copy(cam.target).addScaledVector(dir, dist);
   camera.near = dist * 0.02; camera.far = dist * 60 + 4000;
   camera.lookAt(cam.target);
@@ -915,6 +986,59 @@ function frame(now) {
     probe = 'x/y locked to target';
   }
 
+  // ---- 07: inside the chip (hard cut hidden under a fade to black) ----
+  const inK = sstep(0.862, 0.918, pRaw);
+  const iq = sstep(0.888, 1, pRaw);
+  const blackFlash = sstep(0, 1, 1 - Math.abs(2 * inK - 1));
+  const inMode = inK > 0.5;
+  inside.root.visible = inMode;
+  if (blackFlash > 0.001 && !inMode) {
+    scene.fog.color.lerp(INK, blackFlash); scene.background.copy(scene.fog.color);
+    scene.fog.near = dist * lerp(1.3, 0.05, blackFlash); scene.fog.far = dist * lerp(4.8, 0.45, blackFlash);
+  }
+  if (inMode) {
+    field.root.visible = false; stack.root.visible = false; sem.root.visible = false;
+    const heat = sstep(0.55, 1, iq);
+    const U = 0.001;
+    const camZ = lerp(4, -9, sstep(0.15, 1, iq));
+    const sway = reduceMotion ? 0 : Math.sin(now * 0.0004) * 0.12;
+    const settle = sstep(0, 0.48, iq);                        // 0 = matches the stack shot, 1 = down in the aisle
+    const s2 = settle * settle * (3 - 2 * settle);
+    camera.clearViewOffset();
+    // start pose: same direction the stack was viewed from (0.95, 0.62, 1.1), a few µm above the transistors
+    const sx = 4.6, sy = 10.5, sz = 9.5, stx = 0, sty = 1.2, stz = -0.5;   // above the metal ceiling, looking down through it
+    camera.position.set(lerp(sx, sway + pmx * 0.2, s2) * U, lerp(sy, 1.45, s2) * U, lerp(sz, camZ, s2) * U);
+    camera.lookAt(lerp(stx, Math.sin(iq * 3) * 0.3, s2) * U, lerp(sty, 1.9, s2) * U + pmy * -0.0002 * s2, lerp(stz, camZ - 6, s2) * U);
+    camera.near = 0.00004; camera.far = 0.2; camera.updateProjectionMatrix();
+    scene.fog.color.copy(INK).lerp(HEATFOG, heat * 0.8);
+    if (blackFlash > 0.001) scene.fog.color.lerp(INK, blackFlash);
+    scene.background.copy(scene.fog.color);
+    scene.fog.near = lerp(0.004, 0.0003, blackFlash); scene.fog.far = lerp(0.02, 0.0025, blackFlash);
+    hemi.intensity = 0.5; micro.intensity = 1.6;
+    inside.floorMat.emissiveIntensity = heat * 0.55; inside.blockMat.emissiveIntensity = heat * 0.35;
+    // switches flick on and off
+    if (now - lastFlick > (reduceMotion ? 600 : 90)) {
+      lastFlick = now;
+      for (let k = 0; k < 14; k++) { const g = Math.floor(Math.random() * inside.gates.length); inside.gateMesh.setColorAt(g, Math.random() < 0.5 ? inside.ON : inside.OFF); }
+      inside.gateMesh.instanceColor.needsUpdate = true;
+    }
+    // current climbs the vias, then runs along the ceiling
+    const CE = inside.CEIL;
+    inside.parts.forEach((pt, k) => {
+      const t = (now * 0.001 * pt.sp + pt.ph) % 1;
+      // ride the pillar's face that looks into the aisle, then run just under the ceiling metal
+      let x = pt.p.x - Math.sign(pt.p.x) * 0.11, y, z = pt.p.z + 0.11;
+      if (t < 0.6) y = lerp(0.45, CE - 0.05, t / 0.6); else { y = CE - 0.06; x -= Math.sign(pt.p.x) * ((t - 0.6) / 0.4) * 2.5; }
+      inside.pos[k * 3] = x; inside.pos[k * 3 + 1] = y; inside.pos[k * 3 + 2] = z;
+    });
+    inside.pg.attributes.position.needsUpdate = true;
+    inside.pm.opacity = sstep(0.12, 0.3, iq);
+    inside.labels.sw.material.opacity = sstep(0.25, 0.35, iq) * (1 - sstep(0.55, 0.62, iq));
+    inside.labels.cur.material.opacity = sstep(0.42, 0.52, iq) * (1 - sstep(0.72, 0.8, iq));
+    inside.labels.heat.material.opacity = sstep(0.7, 0.8, iq);
+    waferMat.uniforms.uFogN.value = scene.fog.near; waferMat.uniforms.uFogF.value = scene.fog.far;
+  }
+
   // ---- e-beam column, hero beam, multibeam, SEM scan ----
   const lift = sstep(0.2, 0.31, p) * 1300;
   column.position.y = lift;
@@ -952,7 +1076,7 @@ function frame(now) {
 
   caps.forEach((c) => {
     const i = +c.dataset.in, o = +c.dataset.out;
-    const v = sstep(i, i + 0.035, p) * (1 - sstep(o - 0.035, o, p));
+    const v = sstep(i, i + 0.03, pRaw) * (1 - sstep(o - 0.03, o, pRaw));
     c.style.opacity = v.toFixed(3);
     c.style.transform = `translateY(${((1 - v) * 18).toFixed(1)}px)`;
     c.style.visibility = v < 0.01 ? 'hidden' : 'visible';
@@ -960,6 +1084,7 @@ function frame(now) {
   });
   if (hint) hint.style.opacity = (1 - sstep(0.01, 0.05, p)).toFixed(3);
   let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
+  if (inK > 0.5) lvl = 6;
   ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
   if (legend) legend.classList.toggle('show', lvl >= 5);
   const fov = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
