@@ -1,7 +1,7 @@
 /* =====================================================================
    Photoreal scroll-driven silicon zoom (three.js)
    wafer in chuck  →  die  →  CPU block  →  standard cells  →  3D FinFET +
-   copper interconnect stack that lifts out of the chip.
+   silver-metal interconnect stack that lifts out of the chip.
    World units: millimetres. The target cell sits at the world origin so
    float precision holds all the way down to nanometres.
    ===================================================================== */
@@ -238,7 +238,7 @@ const waferMat = new THREE.ShaderMaterial({
       float lum = dot(albedo, vec3(0.3, 0.55, 0.15));
       vec3 dieCol = albedo * (0.55 + film * 0.75) + dif * (0.2 + prm.r) * (0.18 + lum * 0.9) + spec * F;
       dieCol = mix(dieCol, albedo * (env * 1.8 + sb * 3.2) + dif * 0.12, prm.g * 0.85);
-      vec3 cu = vec3(0.86, 0.52, 0.32);
+      vec3 cu = vec3(0.80, 0.82, 0.86);
       dieCol = mix(dieCol, cu * (0.32 + env * 0.9 + sb * 2.6) + dif * 0.1, pmesh * 0.55);
 
       vec3 scribe = vec3(0.36, 0.38, 0.42) + spec * F * 1.4 + dif * 0.08;
@@ -331,9 +331,9 @@ function buildStack() {
     si: M({ color: '#3a4150', metalness: 0.3, roughness: 0.5 }),
     fin: M({ color: '#9aa3b8', metalness: 0.6, roughness: 0.3 }),
     gate: M({ color: '#b43a50', metalness: 0.55, roughness: 0.36 }),
-    w: M({ color: '#d6dae1', metalness: 1, roughness: 0.2 }),
-    cu: M({ color: '#e39462', metalness: 1, roughness: 0.22 }),
-    cu2: M({ color: '#d98650', metalness: 1, roughness: 0.27 }),
+    w: M({ color: '#7c838e', metalness: 1, roughness: 0.3 }),
+    cu: M({ color: '#eceff3', metalness: 1, roughness: 0.16 }),
+    cu2: M({ color: '#cfd4db', metalness: 1, roughness: 0.22 }),
     ox: new THREE.MeshPhysicalMaterial({ color: '#b5cbff', metalness: 0, roughness: 0.06, transparent: true, opacity: 0.08, depthWrite: false }),
   };
   const layers = [];
@@ -416,11 +416,11 @@ function crossSectionTexture() {
   x.fillStyle = '#b43a50'; for (let i = 6; i < 1024; i += 38) x.fillRect(i, Y(0.64), 13, Y(0.4) - Y(0.64));
   const row = (y0, y1, w, pitch, col) => { x.fillStyle = col; for (let i = (pitch - w) / 2; i < 1024; i += pitch) if (r() < 0.82) x.fillRect(i, Y(y1), w, Y(y0) - Y(y1)); };
   row(0.55, 1.05, 4, 38, '#d6dae1');
-  row(1.07, 1.42, 10, 26, '#e39462');
+  row(1.07, 1.42, 10, 26, '#dfe3e8');
   row(1.42, 1.75, 5, 52, '#d6dae1');
-  row(1.75, 2.2, 13, 34, '#e39462');
+  row(1.75, 2.2, 13, 34, '#dfe3e8');
   row(2.2, 2.55, 6, 68, '#d6dae1');
-  row(2.55, 3.15, 20, 60, '#d98650');
+  row(2.55, 3.15, 20, 60, '#c8cdd4');
   x.fillStyle = 'rgba(170,195,255,.28)'; [1.05, 1.73, 2.53, 3.53].forEach((y) => x.fillRect(0, Y(y), 1024, 2));
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
   return t;
@@ -451,8 +451,8 @@ function buildField(lite) {
   });
 
   const floor = new THREE.Mesh(box, stack.mat.si); floor.position.set(0, -1.6, 0); floor.scale.set(2 * HOLE, 0.8, 2 * HOLE); floor.receiveShadow = true; inner.add(floor);
-  const fieldCu = new THREE.MeshStandardMaterial({ color: '#a9653c', metalness: 1, roughness: 0.4 });
-  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c27a47', metalness: 1, roughness: 0.32 });
+  const fieldCu = new THREE.MeshStandardMaterial({ color: '#aeb4bd', metalness: 1, roughness: 0.3 });
+  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c9ced6', metalness: 1, roughness: 0.24 });
   const m4 = [], v4 = [], m5 = [];
   const thin = (x, z) => r() < 1 - 0.55 * clamp((Math.hypot(x, z) - 120) / (EXT - 120), 0, 1);
   const seg4 = (x, z0, z1) => {
@@ -777,7 +777,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK'];
+const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + METAL STACK'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
