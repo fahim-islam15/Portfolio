@@ -12,8 +12,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
-  getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js';
+  getTextures, genBlueDie, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
+} from './textures.js?v=17';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -799,14 +799,16 @@ let lastFlick = 0;
 const PKG = new THREE.Vector3(Wc.x + 2600, 0, Wc.y);
 function buildPackage() {
   const g = new THREE.Group(); g.position.copy(PKG); g.visible = false;
-  const D = DIE_MM, dieTex = waferMat.uniforms.tDie.value;
+  const D = DIE_MM;
+  const dieTex = new THREE.CanvasTexture(genBlueDie(small ? 1024 : 2048));
+  dieTex.colorSpace = THREE.SRGBColorSpace; dieTex.anisotropy = maxAniso;
   const darkMetal = new THREE.MeshStandardMaterial({ color: '#1a1e26', metalness: 0.75, roughness: 0.35 });
   const substrate = new THREE.Mesh(new THREE.BoxGeometry(D * 1.9, 1.6, D * 1.9), new THREE.MeshStandardMaterial({ color: '#111318', roughness: 0.55, metalness: 0.25 }));
   substrate.position.y = -0.8; g.add(substrate);
   // the die: textured top, glowing warm with heat
   const side = new THREE.MeshStandardMaterial({ color: '#2b2442', metalness: 0.5, roughness: 0.4 });
   const top = new THREE.MeshStandardMaterial({
-    map: dieTex, color: '#b9a6ff', roughness: 0.32, metalness: 0.35,
+    map: dieTex, color: '#ffffff', roughness: 0.3, metalness: 0.3,
     emissive: new THREE.Color('#ff4a22'), emissiveMap: dieTex, emissiveIntensity: 0.45,
   });
   const die = new THREE.Mesh(new THREE.BoxGeometry(D, 0.7, D), [side, side, top, side, side, side]);
@@ -981,7 +983,7 @@ function frame(now) {
 
   const aspect = W / H;
   const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
-  const dive = sstep(0.845, 0.888, sp);                       // fly into the stack before the cut
+  const dive = sstep(0.84, 0.868, sp);                       // fly into the stack before the cut
   const dist = cam.dist * fit * lerp(1, 0.32, dive * dive);
   camera.position.copy(cam.target).addScaledVector(dir, dist);
   camera.near = dist * 0.02; camera.far = dist * 60 + 4000;
@@ -1029,8 +1031,11 @@ function frame(now) {
   }
 
   // ---- 07: inside the chip (hard cut hidden under a fade to black) ----
-  const inK = sstep(0.862, 0.918, pRaw);
-  const iq = sstep(0.888, 0.955, pRaw);
+  const dsK = sstep(0.856, 0.88, pRaw);                  // stack → top-down blue die shot
+  const dq = sstep(0.866, 0.908, pRaw);
+  const flashA = sstep(0, 1, 1 - Math.abs(2 * dsK - 1));
+  const inK = sstep(0.895, 0.92, pRaw);                  // die shot → down through the metal into the aisle
+  const iq = sstep(0.905, 0.955, pRaw);
   const pkK = sstep(0.944, 0.966, pRaw);                 // dissolve: aisle → packaged die
   const pq = sstep(0.958, 1, pRaw);
   const pkMode = pkK > 0.5;
@@ -1038,12 +1043,30 @@ function frame(now) {
   let hudDist = dist;
   const blackFlash = sstep(0, 1, 1 - Math.abs(2 * inK - 1));
   const inMode = inK > 0.5;
+  const dsMode = dsK > 0.5 && !inMode;
   inside.root.visible = inMode && !pkMode;
-  pkg.g.visible = pkMode;
-  wafer.visible = edge.visible = tool.visible = !pkMode;
-  if (blackFlash > 0.001 && !inMode) {
-    scene.fog.color.lerp(INK, blackFlash); scene.background.copy(scene.fog.color);
-    scene.fog.near = dist * lerp(1.3, 0.05, blackFlash); scene.fog.far = dist * lerp(4.8, 0.45, blackFlash);
+  pkg.g.visible = pkMode || dsMode;
+  wafer.visible = edge.visible = tool.visible = !(pkMode || dsMode);
+  if (flashA > 0.001 && !dsMode && !inMode) {
+    scene.fog.color.lerp(INK, flashA); scene.background.copy(scene.fog.color);
+    scene.fog.near = dist * lerp(1.3, 0.05, flashA); scene.fog.far = dist * lerp(4.8, 0.45, flashA);
+  }
+  if (dsMode) {
+    // top-down die shot, slowly zooming in toward the bus, like the reference opening
+    field.root.visible = false; stack.root.visible = false; sem.root.visible = false; column.visible = false; multi.g.visible = false;
+    const e3 = dq * dq * (3 - 2 * dq);
+    const dd = lerp(30, 4.2, e3);
+    const ddir = _a.set(0.02 + pmx * 0.03, 1, lerp(0.16, 0.06, e3)).normalize();
+    camera.clearViewOffset();
+    camera.position.set(PKG.x, 0, PKG.z - lerp(0, 2.2, e3)).addScaledVector(ddir, dd);
+    camera.lookAt(PKG.x, 0, PKG.z - lerp(0, 2.2, e3));
+    camera.near = dd * 0.02; camera.far = dd * 60; camera.updateProjectionMatrix();
+    const fl = Math.max(flashA, blackFlash);
+    scene.fog.color.copy(INK); scene.background.copy(INK);
+    scene.fog.near = lerp(dd * 2, dd * 0.05, fl); scene.fog.far = lerp(dd * 8, dd * 0.5, fl);
+    pkg.top.emissiveIntensity = 0.04; pkg.halo.material.opacity = 0;
+    hemi.intensity = 0.6;
+    hudDist = dd;
   }
   if (inMode && !pkMode) {
     field.root.visible = false; stack.root.visible = false; sem.root.visible = false;
