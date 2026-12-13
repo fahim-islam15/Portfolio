@@ -2,7 +2,7 @@
 
 A scroll-driven 3D portfolio. Scroll down and the camera flies from an e-beam inspection tool over a 300 mm wafer to a die, then a CPU block and a gray SEM scan that finds a defect. It ends on FinFETs and a copper interconnect stack lifting out of the chip.
 
-**Live site:** https://fahim-islam15.github.io/portfolio/
+**Live site:** https://fahim-islam15.github.io/Portfolio/
 
 ## Scroll stages
 
