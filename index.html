@@ -1,0 +1,344 @@
+<!doctype html>
+<!--
+  Fahim Islam: VLSI portfolio
+  Files: index.html (content) · style.css (look) · scene.js (3D hero) · textures.js (procedural silicon) · script.js (page UI)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fahim Islam — VLSI &amp; Analog IC Design</title>
+<meta name="description" content="Fahim Islam: EEE student at AIUB building digital IC, FPGA and analog designs, with RTL-to-GDSII on SkyWater sky130.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=6">
+</head>
+<body>
+
+<div class="wave-progress" aria-hidden="true"><div class="wave-fill" id="waveFill"></div></div>
+
+<header class="nav" id="nav">
+  <a class="brand" href="#top" aria-label="Home">
+    <span class="brand-chip">FI</span>
+    <span class="brand-text">fahim<b>.islam</b></span>
+  </a>
+  <nav class="links" aria-label="Sections">
+    <a href="#about">about</a>
+    <a href="#skills">cell_library</a>
+    <a href="#flow">design_flow</a>
+    <a href="#projects">tapeouts</a>
+    <a href="#contact">io_ring</a>
+  </nav>
+  <a class="btn btn-small" href="#contact">Connect</a>
+</header>
+
+<main id="top">
+
+  <!-- ============ HERO: scroll-driven wafer → transistor zoom ============ -->
+  <section id="hero" class="hero" aria-label="Introduction">
+    <div class="stage">
+      <canvas id="chip" aria-hidden="true"></canvas>
+      <div class="vignette" aria-hidden="true"></div>
+      <div class="grain" aria-hidden="true"></div>
+      <div class="loader" id="loader"><span class="spin"></span>Fabricating wafer…</div>
+
+      <div class="cap cap-intro" data-in="-1" data-out="0.075">
+        <div class="intro-inner">
+          <p class="eyebrow">Digital IC · FPGA · Analog · sky130</p>
+          <h1>Fahim Islam</h1>
+          <p class="role">Aspiring VLSI &amp; Analog IC Designer</p>
+          <p class="tagline">ASM chart <span>→</span> RTL <span>→</span> Testbench <span>→</span> LibreLane <span>→</span> GDSII</p>
+        </div>
+      </div>
+
+      <div class="cap cap-side" data-in="0.09" data-out="0.215">
+        <span class="lvl">01 / E-BEAM INSPECTION</span>
+        <h2>Every wafer gets inspected.</h2>
+        <p>Inside the fab, an electron-beam column hovers millimetres above the wafer. The beam switches on and starts hunting for defects smaller than a virus.</p>
+      </div>
+
+      <div class="cap cap-side" data-in="0.25" data-out="0.39">
+        <span class="lvl">02 / MULTIBEAM</span>
+        <h2>Many beams, one wafer.</h2>
+        <p>Beams inspect dies in parallel. Each frame is a field being checked against the design, and red marks the one with a defect.</p>
+      </div>
+
+      <div class="cap cap-side" data-in="0.415" data-out="0.505">
+        <span class="lvl">03 / DIE · FLOORPLAN</span>
+        <h2>Partition. Place. Power.</h2>
+        <p>CPU cores, L2 SRAM, GPU, SerDes inductors and a DDR PHY, ringed by aluminium bond pads and a seal ring.</p>
+      </div>
+
+      <div class="cap cap-side" data-in="0.515" data-out="0.585">
+        <span class="lvl">04 / BLOCK · CPU_CORE0</span>
+        <h2>Turning ASM charts into silicon.</h2>
+        <p>Cache macros on the right; on the left, a sea of standard cells routed in copper.</p>
+      </div>
+
+      <div class="cap cap-side" data-in="0.645" data-out="0.79">
+        <span class="lvl">05 / SEM SCAN</span>
+        <h2>The beam finds the flaw.</h2>
+        <p>At nanometre scale the focused beam traces the printed pattern line by line. A bridge between two lines lights up, and it's boxed in red as a defect.</p>
+      </div>
+
+      <div class="cap cap-side cap-final" data-in="0.885" data-out="9">
+        <span class="lvl">06 / FINFETs + INTERCONNECT</span>
+        <h2>Down to the transistor.</h2>
+        <p>Silicon fins, gate stacks, tungsten contacts and copper metal layers, lifted out of the chip. From RTL down to analog, this is the level I care about.</p>
+        <a class="btn" href="#about">Explore my work ↓</a>
+      </div>
+
+      <aside class="hud" aria-hidden="true">
+        <div class="hud-row"><span>LEVEL</span><b id="hudLevel">WAFER</b></div>
+        <div class="hud-row"><span>FOV</span><b id="hudFov">300 mm</b></div>
+        <div class="hud-row"><span>MAG</span><b id="hudMag">×1</b></div>
+        <div class="hud-row"><span>PROBE</span><b id="hudProbe">—</b></div>
+      </aside>
+
+      <ol class="ladder" aria-hidden="true">
+        <li>wafer</li><li>beams</li><li>die</li><li>block</li><li>scan</li><li>gate</li>
+      </ol>
+
+      <div class="legend" id="legend" aria-hidden="true">
+        <span><i style="--c:#9aa3b8"></i>Si fins</span>
+        <span><i style="--c:#b43a50"></i>gate stack</span>
+        <span><i style="--c:#d6dae1"></i>W contact / via</span>
+        <span><i style="--c:#e39462"></i>Cu M1–M5</span>
+      </div>
+
+      <div class="scroll-hint" id="scrollHint" aria-hidden="true">
+        <span class="mouse"><span></span></span>
+        scroll to zoom
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ ABOUT ============ -->
+  <section id="about" class="section">
+    <p class="eyebrow reveal">// 01 — module about_me</p>
+    <h2 class="reveal">Obsessed with real hardware.</h2>
+    <div class="about-grid">
+      <div class="about-text reveal">
+        <p>I'm a third-year <b>Electrical &amp; Electronic Engineering</b> student at the <b>American International University-Bangladesh (AIUB)</b>, focused on digital IC and FPGA design, from RTL and silicon down to analog.</p>
+        <p>I design with a strict FSM/datapath split: ASM chart first, then RTL, then a testbench that proves it. I push designs through the full RTL-to-GDSII flow on SkyWater sky130, and I'm comfortable on the transistor side too, with OTAs and sensor front-ends in xschem, ngspice and magic. For fun I build games, displays, radios and radar on FPGAs and ESP32s.</p>
+        <table class="datasheet">
+          <caption>DATASHEET</caption>
+          <tr><th>Focus</th><td>Digital IC · FPGA · Analog</td></tr>
+          <tr><th>PDK / Flow</th><td>SkyWater sky130 · LibreLane / OpenLane</td></tr>
+          <tr><th>Education</th><td>B.Sc. EEE, AIUB (3rd year)</td></tr>
+          <tr><th>Status</th><td><span class="ok">●</span> Open to FPGA, ASIC &amp; DSP collaboration</td></tr>
+        </table>
+      </div>
+      <pre class="code reveal" aria-label="SystemVerilog description of Fahim"><code><span class="k">module</span> <span class="m">fahim_islam</span> (
+  <span class="k">input</span>  <span class="k">logic</span>        coffee,
+  <span class="k">input</span>  <span class="k">logic</span>        arst_n,
+  <span class="k">input</span>  <span class="k">logic</span> [<span class="n">15</span>:<span class="n">0</span>] asm_chart,
+  <span class="k">output</span> <span class="k">logic</span> [<span class="n">15</span>:<span class="n">0</span>] gdsii       <span class="c">// sky130</span>
+);
+  <span class="k">logic</span> [<span class="n">15</span>:<span class="n">0</span>] code;
+
+  <span class="k">always_ff</span> @(<span class="k">posedge</span> coffee <span class="k">or</span> <span class="k">negedge</span> arst_n)
+    <span class="k">if</span> (!arst_n) code &lt;= <span class="n">'0</span>;
+    <span class="k">else</span>         code &lt;= <span class="f">more_code</span>(asm_chart);
+
+  <span class="k">assign</span> gdsii = <span class="f">librelane</span>(code);
+<span class="k">endmodule</span></code></pre>
+    </div>
+  </section>
+
+  <!-- ============ SKILLS ============ -->
+  <section id="skills" class="section">
+    <p class="eyebrow reveal">// 02 — standard cell library</p>
+    <h2 class="reveal">My cell library.</h2>
+    <p class="lead reveal">Each skill is a cell. Drive strength (X1–X8) is how hard I can push it.</p>
+
+    <div class="lib reveal">
+      <h3 class="lib-name">DIGITAL_RTL.lib</h3>
+      <div class="cells">
+        <div class="cell"><span class="cname">SYSVERILOG</span><span class="drive">X8</span><span class="cdesc">RTL, packages, enums</span></div>
+        <div class="cell"><span class="cname">VERILOG</span><span class="drive">X8</span><span class="cdesc">Synthesizable RTL</span></div>
+        <div class="cell"><span class="cname">FSM_DATAPATH</span><span class="drive">X8</span><span class="cdesc">ASM chart → Moore FSM</span></div>
+        <div class="cell"><span class="cname">TESTBENCH</span><span class="drive">X4</span><span class="cdesc">Exhaustive &amp; self-checking</span></div>
+      </div>
+    </div>
+    <div class="lib reveal">
+      <h3 class="lib-name">ASIC_FLOW.lib</h3>
+      <div class="cells">
+        <div class="cell"><span class="cname">LIBRELANE</span><span class="drive">X4</span><span class="cdesc">Synthesis → P&amp;R → GDSII</span></div>
+        <div class="cell"><span class="cname">SKY130</span><span class="drive">X4</span><span class="cdesc">SkyWater open PDK</span></div>
+        <div class="cell"><span class="cname">PADRING</span><span class="drive">X2</span><span class="cdesc">chip_top integration</span></div>
+        <div class="cell"><span class="cname">LOW_POWER</span><span class="drive">X2</span><span class="cdesc">Clock gating, operand isolation</span></div>
+      </div>
+    </div>
+    <div class="lib reveal">
+      <h3 class="lib-name">ANALOG.lib</h3>
+      <div class="cells">
+        <div class="cell"><span class="cname">XSCHEM</span><span class="drive">X4</span><span class="cdesc">Transistor-level schematics</span></div>
+        <div class="cell"><span class="cname">NGSPICE</span><span class="drive">X4</span><span class="cdesc">Circuit simulation</span></div>
+        <div class="cell"><span class="cname">MAGIC</span><span class="drive">X2</span><span class="cdesc">Custom layout</span></div>
+        <div class="cell"><span class="cname">NETGEN</span><span class="drive">X2</span><span class="cdesc">LVS</span></div>
+      </div>
+    </div>
+    <div class="lib reveal">
+      <h3 class="lib-name">FPGA_DSP.lib</h3>
+      <div class="cells">
+        <div class="cell"><span class="cname">TANGNANO9K</span><span class="drive">X4</span><span class="cdesc">Sipeed Gowin FPGA</span></div>
+        <div class="cell"><span class="cname">FFT_CFAR</span><span class="drive">X2</span><span class="cdesc">FMCW radar pipeline</span></div>
+        <div class="cell"><span class="cname">LORA_RX</span><span class="drive">X2</span><span class="cdesc">SX127x receiver</span></div>
+        <div class="cell"><span class="cname">MATLAB</span><span class="drive">X2</span><span class="cdesc">DSP modelling</span></div>
+      </div>
+    </div>
+    <div class="lib reveal">
+      <h3 class="lib-name">EMBEDDED_TOOLS.lib</h3>
+      <div class="cells">
+        <div class="cell"><span class="cname">CPP_ESP32</span><span class="drive">X4</span><span class="cdesc">Displays, WiFi, haptics</span></div>
+        <div class="cell"><span class="cname">KICAD</span><span class="drive">X2</span><span class="cdesc">PCB design</span></div>
+        <div class="cell"><span class="cname">GIT</span><span class="drive">X4</span><span class="cdesc">Version control</span></div>
+        <div class="cell"><span class="cname">LATEX</span><span class="drive">X2</span><span class="cdesc">Reports &amp; papers</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ JOURNEY AS DESIGN FLOW ============ -->
+  <section id="flow" class="section">
+    <p class="eyebrow reveal">// 03 — design flow</p>
+    <h2 class="reveal">How I build, start to finish.</h2>
+    <div class="flow" id="flowTrack">
+      <div class="trace" aria-hidden="true"><div class="trace-fill" id="traceFill"></div></div>
+
+      <article class="step reveal">
+        <span class="via" aria-hidden="true"></span>
+        <span class="stage-tag">GDSII</span>
+        <h3>RTL-to-GDSII on SkyWater sky130</h3>
+        <p class="meta">ASIC flow · LibreLane / OpenLane</p>
+        <p>Hardened three designs to GDSII: a Golomb-Rice encoder, a VGA timing controller and a 3×3 multiplier. I also built a padring <code>chip_top</code> around the encoder, and every layout is viewable in 3D.</p>
+        <ul class="chips"><li>sky130</li><li>LibreLane</li><li>Padring</li></ul>
+      </article>
+
+      <article class="step reveal">
+        <span class="via" aria-hidden="true"></span>
+        <span class="stage-tag">RESEARCH</span>
+        <h3>Low-Power RISC-V ALU Study</h3>
+        <p class="meta">Post-layout power analysis</p>
+        <p>A controlled post-layout study of partitioning, clock gating and operand isolation in a 32-bit ALU, measuring what each technique actually saves.</p>
+        <ul class="chips"><li>Clock gating</li><li>Operand isolation</li><li>Post-layout</li></ul>
+      </article>
+
+      <article class="step reveal">
+        <span class="via" aria-hidden="true"></span>
+        <span class="stage-tag">ANALOG</span>
+        <h3>Transistor-Level Design</h3>
+        <p class="meta">xschem → ngspice → magic → netgen</p>
+        <p>Took a 5-transistor OTA through the full open-source analog flow, and designed a photoplethysmography (PPG) pulse-sensor front-end.</p>
+        <ul class="chips"><li>5T OTA</li><li>PPG front-end</li><li>LVS</li></ul>
+      </article>
+
+      <article class="step reveal">
+        <span class="via" aria-hidden="true"></span>
+        <span class="stage-tag">RTL</span>
+        <h3>B.Sc. Electrical &amp; Electronic Engineering</h3>
+        <p class="meta">American International University-Bangladesh (AIUB) · 3rd year</p>
+        <p>Building the foundations in semiconductor technology, CMOS design and digital systems, and exploring capstone directions in ASIC, low-power and DSP.</p>
+        <ul class="chips"><li>CMOS</li><li>Digital systems</li><li>VHDL</li></ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ PROJECTS ============ -->
+  <section id="projects" class="section">
+    <p class="eyebrow reveal">// 04 — tapeouts</p>
+    <h2 class="reveal">Selected projects.</h2>
+    <div class="projects">
+      <article class="proj reveal">
+        <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
+        <div class="thumb-wrap"><canvas class="thumb" data-seed="41"></canvas></div>
+        <div class="proj-body">
+          <span class="proj-id">TO-001 · RTL→GDSII · sky130</span>
+          <h3>Golomb-Rice Encoder <code>GRC_TOP</code></h3>
+          <p>The entropy-coding stage of a FLAC-style lossless audio codec in hardware: unary quotient plus truncated-binary remainder for an arbitrary 16-bit divisor, built as an explicit Moore FSM and datapath and targeting 100&nbsp;MHz.</p>
+          <ul class="chips"><li>SystemVerilog</li><li>LibreLane</li><li>sky130</li></ul>
+          <div class="proj-links">
+            <a class="proj-link" href="https://github.com/fahim-islam15/Golomb_Rice-style" target="_blank" rel="noopener">View repo →</a>
+            <a class="proj-link" href="https://gds-viewer.tinytapeout.com/?model=https://raw.githubusercontent.com/fahim-islam15/Golomb_Rice-style/main/GRC_TOP.gds" target="_blank" rel="noopener">3D layout →</a>
+          </div>
+        </div>
+      </article>
+      <article class="proj reveal">
+        <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
+        <div class="thumb-wrap"><canvas class="thumb" data-seed="77"></canvas></div>
+        <div class="proj-body">
+          <span class="proj-id">TO-002 · RTL→GDSII · sky130</span>
+          <h3>VGA Controller, 800×600 @ 60&nbsp;Hz</h3>
+          <p>A VESA SVGA timing sequencer: a 17-state Moore FSM drives an 11-bit/10-bit counter datapath with eight comparators. Sequencing lives only in the FSM; state lives only in the datapath.</p>
+          <ul class="chips"><li>SystemVerilog</li><li>FPGA</li><li>sky130</li></ul>
+          <div class="proj-links">
+            <a class="proj-link" href="https://github.com/fahim-islam15/VGA_Controller" target="_blank" rel="noopener">View repo →</a>
+            <a class="proj-link" href="https://gds-viewer.tinytapeout.com/?model=https://raw.githubusercontent.com/fahim-islam15/VGA_Controller/master/VGA_TOP.gds" target="_blank" rel="noopener">3D layout →</a>
+          </div>
+        </div>
+      </article>
+      <article class="proj reveal">
+        <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
+        <div class="thumb-wrap"><canvas class="thumb" data-seed="123"></canvas></div>
+        <div class="proj-body">
+          <span class="proj-id">TO-003 · FPGA + ASIC · sky130</span>
+          <h3>3×3 Unsigned Multiplier</h3>
+          <p>One design taken through both the FPGA and the ASIC flow to compare how LUTs and standard cells react to the same RTL. It is verified exhaustively across all 64 input cases.</p>
+          <ul class="chips"><li>Verilog</li><li>OpenLane</li><li>sky130</li></ul>
+          <div class="proj-links">
+            <a class="proj-link" href="https://github.com/fahim-islam15/3x3-Multipler" target="_blank" rel="noopener">View repo →</a>
+            <a class="proj-link" href="https://gds-viewer.tinytapeout.com/?model=https://raw.githubusercontent.com/fahim-islam15/3x3-Multipler/main/MUL3X3_RTL_IMP_TOP.gds" target="_blank" rel="noopener">3D layout →</a>
+          </div>
+        </div>
+      </article>
+      <article class="proj reveal">
+        <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
+        <div class="thumb-wrap"><canvas class="thumb" data-seed="9"></canvas></div>
+        <div class="proj-body">
+          <span class="proj-id">TO-004 · COMPUTER ARCHITECTURE</span>
+          <h3>tinycpu</h3>
+          <p>An 8-bit accumulator CPU simulated in slow motion on a round GC9A01 LCD and drawn seven ways: block diagram, datapath, FSM, waveform, pipeline, debugger and gauges. It is mirrored live to a phone over WiFi.</p>
+          <ul class="chips"><li>ESP32-C3</li><li>C++</li><li>Digital design</li></ul>
+          <div class="proj-links">
+            <a class="proj-link" href="https://github.com/fahim-islam15/tinycpu" target="_blank" rel="noopener">View repo →</a>
+          </div>
+        </div>
+      </article>
+    </div>
+    <p class="more reveal">Also building: Pac-Man arcade hardware on a TangNano9K, an FMCW radar pipeline (FFT → CFAR), a LoRa receiver and a Tensor-Core-style MMA core. <a href="https://github.com/fahim-islam15" target="_blank" rel="noopener">More on GitHub →</a></p>
+  </section>
+
+  <!-- ============ CONTACT ============ -->
+  <section id="contact" class="section">
+    <p class="eyebrow reveal">// 05 — i/o ring</p>
+    <div class="io-die reveal">
+      <canvas class="thumb die-bg" data-seed="5" data-zoom="1.05" aria-hidden="true"></canvas>
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <h2>Let's build silicon together.</h2>
+      <p>Open to collaborating on FPGA, ASIC and DSP projects, and always happy to talk digital design. Every pad below is bonded out.</p>
+      <div class="pads">
+        <a class="pad" href="https://www.linkedin.com/in/fahim-islam-7530b2200/" target="_blank" rel="noopener"><span class="pin">PAD_01</span>LinkedIn</a>
+        <a class="pad" href="https://github.com/fahim-islam15" target="_blank" rel="noopener"><span class="pin">PAD_02</span>GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>© <span id="year">2026</span> Fahim Islam</span>
+  <span class="mono">DRC: 0 · LVS: clean · Taped out with HTML/CSS/JS</span>
+</footer>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="scene.js?v=6"></script>
+<script type="module" src="script.js?v=6"></script>
+</body>
+</html>

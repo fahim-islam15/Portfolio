@@ -1,0 +1,973 @@
+/* =====================================================================
+   Photoreal scroll-driven silicon zoom (three.js)
+   wafer in chuck  →  die  →  CPU block  →  standard cells  →  3D FinFET +
+   copper interconnect stack that lifts out of the chip.
+   World units: millimetres. The target cell sits at the world origin so
+   float precision holds all the way down to nanometres.
+   ===================================================================== */
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import {
+  getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
+} from './textures.js';
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const canvas = document.getElementById('chip');
+const hero = document.getElementById('hero');
+const loader = document.getElementById('loader');
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (e) {
+  if (loader) loader.textContent = 'WebGL is not available in this browser.';
+  throw e;
+}
+const small = Math.min(innerWidth, innerHeight) < 700;
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.5 : 1.75));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0e141d');
+scene.fog = new THREE.Fog('#0e141d', 1300, 3000);
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.42;
+
+// let the loader paint before the heavy texture work
+await new Promise((res) => setTimeout(res, 50));
+const t0 = performance.now();
+const T = getTextures({ low: small || renderer.capabilities.maxTextureSize < 4096 });
+document.documentElement.dataset.texMs = Math.round(performance.now() - t0);
+
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+function tex(c, srgb, repeat = false) {
+  const t = new THREE.CanvasTexture(c);
+  t.flipY = false;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = maxAniso;
+  t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+/* ------------------------------------------------------------------
+   Placement: target point (inside CPU0 logic) at world origin
+   ------------------------------------------------------------------ */
+const CPU = BLOCKS.CPU0;
+const tu = CPU[0] + STACK_BUV[0] * (CPU[2] - CPU[0]);
+const tv = CPU[1] + STACK_BUV[1] * (CPU[3] - CPU[1]);
+const Dc = new THREE.Vector2(-(tu - 0.5) * DIE_MM, -(tv - 0.5) * DIE_MM);       // target die centre (x,z)
+const Wc = new THREE.Vector2(Dc.x - PITCH_MM, Dc.y + 2 * PITCH_MM);               // wafer centre (x,z)
+const Bc = new THREE.Vector2(Dc.x + ((CPU[0] + CPU[2]) / 2 - 0.5) * DIE_MM, Dc.y + ((CPU[1] + CPU[3]) / 2 - 0.5) * DIE_MM);
+
+/* ------------------------------------------------------------------
+   Wafer shader: die-shot textures with continuous LOD, thin-film
+   interference, diffraction grating rainbow, soft-box reflections.
+   ------------------------------------------------------------------ */
+function softbox(dir, size, roll = 0) {
+  const c = new THREE.Vector3(...dir).normalize();
+  const ax = new THREE.Vector3(0, 1, 0).cross(c).normalize();
+  ax.applyAxisAngle(c, roll);
+  const ay = new THREE.Vector3().crossVectors(c, ax).normalize();
+  return { c, ax, ay, s: new THREE.Vector2(...size) };
+}
+const SB1 = softbox([-0.36, 0.72, -0.98], [0.85, 0.045], 0.12);
+const SB2 = softbox([-0.2, 1.0, 0.1], [0.6, 0.035], -0.5);
+
+const waferMat = new THREE.ShaderMaterial({
+  uniforms: {
+    tDie: { value: tex(T.die, true) },
+    tParam: { value: tex(T.param, false) },
+    tBlock: { value: tex(T.block, true) },
+    tMask: { value: tex(T.mask, false) },
+    tTint: { value: tex(T.tint, true) },
+    uStackB: { value: new THREE.Vector2(STACK_BUV[0], STACK_BUV[1]) },
+    uDim: { value: 0 }, uPit: { value: 0 }, uDifK: { value: 1 }, uSink: { value: 0 }, uSinkR: { value: 0.4 },
+    uFogC: { value: new THREE.Color('#0e141d') }, uFogN: { value: 1000 }, uFogF: { value: 4000 },
+    tCell: { value: tex(T.tile, true, true) },
+    uWc: { value: Wc }, uDc: { value: Dc },
+    uR: { value: WAFER_R }, uP: { value: PITCH_MM }, uD: { value: DIE_MM },
+    uBlock: { value: new THREE.Vector4(...CPU) },
+    uCellMM: { value: CELL_MM },
+    uDieTex: { value: T.die.width },
+    uBlockTex: { value: new THREE.Vector2(BLOCK_W, BLOCK_H) },
+    uHover: { value: new THREE.Vector2(-999, -999) }, uHoverOn: { value: 0 },
+    uL1: { value: new THREE.Vector3(-0.3, 0.8, -0.5).normalize() },
+    uL2: { value: new THREE.Vector3(0.6, 0.55, 0.25).normalize() },
+    uSB1: { value: SB1.c }, uSB1x: { value: SB1.ax }, uSB1y: { value: SB1.ay }, uSB1s: { value: SB1.s },
+    uSB2: { value: SB2.c }, uSB2x: { value: SB2.ax }, uSB2y: { value: SB2.ay }, uSB2s: { value: SB2.s },
+  },
+  vertexShader: /* glsl */`
+    varying vec3 vW;
+    void main(){
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform sampler2D tDie, tParam, tBlock, tMask, tCell, tTint;
+    uniform vec2 uStackB;
+    uniform float uDim; uniform float uPit; uniform float uDifK; uniform float uSink; uniform float uSinkR;
+    uniform vec3 uFogC; uniform float uFogN, uFogF;
+    uniform vec2 uWc, uDc;
+    uniform float uR, uP, uD, uCellMM, uDieTex;
+    uniform vec4 uBlock;
+    uniform vec2 uBlockTex;
+    uniform vec2 uHover; uniform float uHoverOn;
+    uniform vec3 uL1, uL2;
+    uniform vec3 uSB1, uSB1x, uSB1y; uniform vec2 uSB1s;
+    uniform vec3 uSB2, uSB2x, uSB2y; uniform vec2 uSB2s;
+    varying vec3 vW;
+
+    float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    vec3 bump3y(vec3 x, vec3 yo){ vec3 y = 1.0 - x * x; return clamp(y - yo, 0.0, 1.0); }
+    // Zucconi spectral approximation, w in nm
+    vec3 spectral(float w){
+      float x = clamp((w - 400.0) / 300.0, 0.0, 1.0);
+      const vec3 c1 = vec3(3.54585104, 2.93225262, 2.41593945);
+      const vec3 x1 = vec3(0.69549072, 0.49228336, 0.27699880);
+      const vec3 y1 = vec3(0.02312639, 0.15225084, 0.52607955);
+      const vec3 c2 = vec3(3.90307140, 3.21182957, 3.96587128);
+      const vec3 x2 = vec3(0.11748627, 0.86755042, 0.66077860);
+      const vec3 y2 = vec3(0.84897130, 0.88445281, 0.73949448);
+      float win = smoothstep(380.0, 430.0, w) * (1.0 - smoothstep(660.0, 720.0, w));
+      return (bump3y(c1 * (x - x1), y1) + bump3y(c2 * (x - x2), y2)) * win;
+    }
+    // diffraction grating: d * |(L+V)_t| = m * lambda
+    vec3 grating(vec3 L, vec3 V, float d){
+      float u = length((L + V).xz);
+      vec3 c = vec3(0.0);
+      c += spectral(d * u);
+      c += spectral(d * u * 0.5) * 0.45;
+      return c;
+    }
+    float softbox(vec3 R, vec3 c, vec3 ax, vec3 ay, vec2 s){
+      float f = dot(R, c);
+      if (f <= 0.0) return 0.0;
+      vec3 q = R / f - c;
+      return smoothstep(s.x, s.x * 0.45, abs(dot(q, ax))) * smoothstep(s.y, s.y * 0.25, abs(dot(q, ay)));
+    }
+
+    void main(){
+      vec2 p = vW.xz;
+      vec2 lp = p - uWc;
+      float r = length(lp);
+      if (r > uR) discard;
+      if (uPit > 0.0 && max(abs(p.x), abs(p.y)) < uPit) discard;     // pit the stack lifts out of
+      if (length(lp - vec2(0.0, uR)) < 1.8) discard;          // orientation notch
+
+      vec3 V = normalize(cameraPosition - vW);
+      vec3 Rf = reflect(-V, vec3(0.0, 1.0, 0.0));
+      float cosI = clamp(V.y, 0.0, 1.0);
+      float F = 0.33 + 0.67 * pow(1.0 - cosI, 5.0);
+
+      // die grid
+      vec2 g = (p - uDc) / uP + 0.5;
+      vec2 cell = floor(g);
+      vec2 f = g - cell;
+      float m = (uP - uD) / (2.0 * uP);
+      vec2 dgx = dFdx(g), dgy = dFdy(g);
+      vec2 aa = abs(dgx) + abs(dgy);
+      vec2 sc = smoothstep(m - aa, m + aa, f) * (1.0 - smoothstep(1.0 - m - aa, 1.0 - m + aa, f));
+      float inDie = sc.x * sc.y;
+      float k = 1.0 / (1.0 - 2.0 * m);
+      vec2 duv = clamp((f - m) * k, 0.0, 1.0);
+      vec2 gx = dgx * k, gy = dgy * k;
+
+      vec3 albedo = textureGrad(tDie, duv, gx, gy).rgb;
+      vec4 prm = textureGrad(tParam, duv, gx, gy);
+
+      // continuous level-of-detail: die -> CPU block -> cell tile
+      vec2 bsz = uBlock.zw - uBlock.xy;
+      vec2 buv = (duv - uBlock.xy) / bsz;
+      vec2 bgx = gx / bsz, bgy = gy / bsz;
+      float toTile = uD / uCellMM;
+      vec2 cRaw = buv * bsz * toTile;
+      vec2 cgx = bgx * bsz * toTile, cgy = bgy * bsz * toTile;
+      float dieTexels = max(length(gx), length(gy)) * uDieTex;
+      float blockTexels = max(length(bgx * uBlockTex), length(bgy * uBlockTex));
+      float inBlock = step(0.0, buv.x) * step(buv.x, 1.0) * step(0.0, buv.y) * step(buv.y, 1.0);
+      float kB = (1.0 - smoothstep(0.5, 1.5, dieTexels)) * inBlock;
+      if (kB > 0.001) {
+        vec3 bc = textureGrad(tBlock, buv, bgx, bgy).rgb;
+        float logic = textureGrad(tMask, buv, bgx, bgy).r;
+        float kC = (1.0 - smoothstep(0.5, 1.5, blockTexels)) * smoothstep(0.4, 0.6, logic);
+        if (kC > 0.001) bc = mix(bc, textureGrad(tCell, fract(cRaw), cgx, cgy).rgb * textureGrad(tTint, buv, bgx, bgy).rgb, kC);
+        albedo = mix(albedo, bc, kB);
+      }
+
+      // top-metal power mesh over the CPU block (analytic => crisp at every zoom)
+      vec2 bmm = (buv - uStackB) * bsz * uD;                 // mm from the stack site
+      vec2 pg = abs(fract(bmm / 0.32 + 0.5) - 0.5) * 0.32;    // distance to nearest strap
+      vec2 pw = vec2(0.009, 0.007);
+      vec2 aw = (abs(dFdx(bmm)) + abs(dFdy(bmm))) * 0.75;
+      vec2 strap = 1.0 - smoothstep(pw - aw, pw + aw, pg);
+      float pmesh = max(strap.x, strap.y) * inBlock * (1.0 - step(0.5, 1.0 - textureGrad(tMask, buv, bgx, bgy).r) * 0.6);
+      pmesh *= clamp(1.0 - (aw.x / 0.04), 0.0, 1.0) * 0.85 + 0.15 * clamp(1.0 - aw.x / 0.2, 0.0, 1.0);
+      pmesh *= smoothstep(0.0004, 0.0025, aw.x);
+
+      // optics
+      float hv = hash12(cell);
+      float th = mix(300.0, 470.0, prm.b) + (hv - 0.5) * 40.0 + r * 0.25;          // oxide thickness (nm)
+      float sinT = sqrt(max(0.0, 1.0 - cosI * cosI)) / 1.46;
+      float cosT = sqrt(1.0 - sinT * sinT);
+      vec3 film = 0.55 + 0.45 * cos(12.566 * 1.46 * th * cosT / vec3(650.0, 540.0, 455.0));
+      float dp = mix(1200.0, 3000.0, prm.b);
+      vec3 dif = (grating(uL1, V, dp) * 0.95 + grating(uL2, V, dp * 1.13) * 0.55) * uDifK;
+      float sb = softbox(Rf, uSB1, uSB1x, uSB1y, uSB1s) + softbox(Rf, uSB2, uSB2x, uSB2y, uSB2s) * 0.7;
+      vec3 env = mix(vec3(0.05, 0.065, 0.09), vec3(0.30, 0.36, 0.47), smoothstep(0.2, 1.0, Rf.y));
+      vec3 spec = env * 0.45 + vec3(0.92, 0.9, 1.0) * sb * 1.7;
+
+      float lum = dot(albedo, vec3(0.3, 0.55, 0.15));
+      vec3 dieCol = albedo * (0.55 + film * 0.75) + dif * (0.2 + prm.r) * (0.18 + lum * 0.9) + spec * F;
+      dieCol = mix(dieCol, albedo * (env * 1.8 + sb * 3.2) + dif * 0.12, prm.g * 0.85);
+      vec3 cu = vec3(0.86, 0.52, 0.32);
+      dieCol = mix(dieCol, cu * (0.32 + env * 0.9 + sb * 2.6) + dif * 0.1, pmesh * 0.55);
+
+      vec3 scribe = vec3(0.36, 0.38, 0.42) + spec * F * 1.4 + dif * 0.08;
+      vec3 col = mix(scribe, dieCol, inDie);
+
+      float ex = smoothstep(uR - 3.2, uR - 2.8, r);                              // edge exclusion
+      vec3 bare = vec3(0.08, 0.09, 0.11) + spec * (F + 0.3) * 1.3 + dif * 0.08;
+      col = mix(col, bare, ex);
+
+      float hov = uHoverOn * (1.0 - step(0.5, abs(cell.x - uHover.x) + abs(cell.y - uHover.y))) * (1.0 - ex);
+      col += hov * (vec3(0.3, 0.9, 1.0) * (1.0 - inDie) * 1.4 + vec3(0.05, 0.12, 0.14) * inDie);
+
+      col = mix(col, vec3(0.022, 0.03, 0.055) + spec * 0.25, uSink * (1.0 - smoothstep(uSinkR * 0.7, uSinkR * 1.15, length(p))));
+      col *= 1.0 - uDim * smoothstep(0.12, 0.3, length(p));
+      col = mix(col, uFogC, smoothstep(uFogN, uFogF, length(cameraPosition - vW)));
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+
+const waferGeo = new THREE.PlaneGeometry(2 * WAFER_R + 1, 2 * WAFER_R + 1, 96, 96);
+waferGeo.rotateX(-Math.PI / 2);
+const wafer = new THREE.Mesh(waferGeo, waferMat);
+wafer.position.set(Wc.x, 0, Wc.y);
+scene.add(wafer);
+
+const edge = new THREE.Mesh(
+  new THREE.CylinderGeometry(WAFER_R, WAFER_R, 0.775, 256, 1, true),
+  new THREE.MeshStandardMaterial({ color: '#9aa3b2', metalness: 0.9, roughness: 0.22 }),
+);
+edge.position.set(Wc.x, -0.39, Wc.y);
+scene.add(edge);
+
+/* ------------------------------------------------------------------
+   Tool: slate chuck plate, polished ring, bolts, machine
+   ------------------------------------------------------------------ */
+const tool = new THREE.Group();
+tool.position.set(Wc.x, 0, Wc.y);
+scene.add(tool);
+const slate = new THREE.MeshStandardMaterial({ color: '#2a384c', metalness: 0.5, roughness: 0.42 });
+const alu = new THREE.MeshStandardMaterial({ color: '#cfd4dc', metalness: 1, roughness: 0.26 });
+const steel = new THREE.MeshStandardMaterial({ color: '#8d95a3', metalness: 1, roughness: 0.35 });
+const dark = new THREE.MeshStandardMaterial({ color: '#0f141c', metalness: 0.2, roughness: 0.6 });
+{
+  const half = 232, rad = 30, s = new THREE.Shape();
+  s.moveTo(-half + rad, -half); s.lineTo(half - rad, -half); s.quadraticCurveTo(half, -half, half, -half + rad);
+  s.lineTo(half, half - rad); s.quadraticCurveTo(half, half, half - rad, half); s.lineTo(-half + rad, half);
+  s.quadraticCurveTo(-half, half, -half, half - rad); s.lineTo(-half, -half + rad); s.quadraticCurveTo(-half, -half, -half + rad, -half);
+  const hole = new THREE.Path(); hole.absarc(0, 0, WAFER_R + 9, 0, Math.PI * 2, true); s.holes.push(hole);
+  const pg = new THREE.ExtrudeGeometry(s, { depth: 16, bevelEnabled: true, bevelThickness: 1.6, bevelSize: 1.6, bevelSegments: 4, curveSegments: 160 });
+  pg.rotateX(-Math.PI / 2);
+  const plate = new THREE.Mesh(pg, slate); plate.position.y = 1.4 - 17.6; tool.add(plate);
+
+  const ring = new THREE.Mesh(new THREE.LatheGeometry([
+    new THREE.Vector2(WAFER_R + 4, -8), new THREE.Vector2(WAFER_R + 4, 1.9), new THREE.Vector2(WAFER_R + 5.2, 2.6),
+    new THREE.Vector2(WAFER_R + 15, 2.6), new THREE.Vector2(WAFER_R + 16.5, 1.5),
+  ], 220), alu);
+  tool.add(ring);
+
+  const chuck = new THREE.Mesh(new THREE.CylinderGeometry(WAFER_R + 4, WAFER_R + 4, 8, 200), dark);
+  chuck.position.y = -4.8; tool.add(chuck);
+
+  const hex = new THREE.CylinderGeometry(1, 1, 1, 6);
+  const bolt = (x, z, r, h, y) => {
+    const b = new THREE.Mesh(hex, steel); b.scale.set(r, h, r); b.position.set(x, y + h / 2, z); tool.add(b);
+    const sk = new THREE.Mesh(hex, dark); sk.scale.set(r * 0.45, 0.2, r * 0.45); sk.position.set(x, y + h + 0.01, z); tool.add(sk);
+  };
+  const cc = half - 24;
+  [[-cc, -cc], [cc, -cc], [-cc, cc], [cc, cc]].forEach(([x, z]) => bolt(x, z, 6, 3, 1.4));
+  for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2 + 0.17; bolt(Math.cos(a) * (WAFER_R + 10), Math.sin(a) * (WAFER_R + 10), 2.1, 1.3, 2.6); }
+
+  const ped = new THREE.Mesh(new THREE.BoxGeometry(420, 40, 420), new THREE.MeshStandardMaterial({ color: '#2b3646', metalness: 0.4, roughness: 0.5 }));
+  ped.position.y = -36; tool.add(ped);
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000), new THREE.MeshStandardMaterial({ color: '#253041', metalness: 0.3, roughness: 0.62 }));
+  table.rotation.x = -Math.PI / 2; table.position.y = -56; tool.add(table);
+
+}
+
+/* ------------------------------------------------------------------
+   3D FinFET + copper interconnect stack (built in µm, scaled to mm)
+   ------------------------------------------------------------------ */
+function buildStack() {
+  const root = new THREE.Group(); root.scale.setScalar(0.001);
+  const inner = new THREE.Group(); root.add(inner);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const r = rng(77);
+  const M = (o) => new THREE.MeshStandardMaterial(o);
+  const mat = {
+    si: M({ color: '#3a4150', metalness: 0.3, roughness: 0.5 }),
+    fin: M({ color: '#9aa3b8', metalness: 0.6, roughness: 0.3 }),
+    gate: M({ color: '#b43a50', metalness: 0.55, roughness: 0.36 }),
+    w: M({ color: '#d6dae1', metalness: 1, roughness: 0.2 }),
+    cu: M({ color: '#e39462', metalness: 1, roughness: 0.22 }),
+    cu2: M({ color: '#d98650', metalness: 1, roughness: 0.27 }),
+    ox: new THREE.MeshPhysicalMaterial({ color: '#b5cbff', metalness: 0, roughness: 0.06, transparent: true, opacity: 0.08, depthWrite: false }),
+  };
+  const layers = [];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+  function add(level, items, material, shadow = true) {
+    const im = new THREE.InstancedMesh(box, material, items.length);
+    items.forEach((b, i) => { pv.set(b[0], b[1], b[2]); sv.set(b[3], b[4], b[5]); m4.compose(pv, q, sv); im.setMatrixAt(i, m4); });
+    im.castShadow = shadow; im.receiveShadow = true;
+    let L = layers[level];
+    if (!L) { L = new THREE.Group(); L.userData.level = level; layers[level] = L; inner.add(L); }
+    L.add(im);
+  }
+  const HALF = 12;
+  add(0, [[0, -0.55, 0, 24, 1.2, 24]], mat.si);
+  const fins = [], finZ = [];
+  for (let z = -10.8, k = 0; z <= 10.8; z += 0.48, k++) { if (k % 6 === 5) continue; finZ.push(z); fins.push([0, 0.2, z, 22, 0.4, 0.12]); }
+  add(0, fins, mat.fin);
+  const gates = [], gateX = [];
+  for (let x = -10.35; x <= 10.4; x += 0.9) { gateX.push(x); gates.push([x, 0.32, 0, 0.16, 0.64, 21.5]); }
+  add(1, gates, mat.gate);
+  const ct = [];
+  for (let i = 0; i < 240; i++) ct.push([gateX[Math.floor(r() * (gateX.length - 1))] + 0.45, 0.82, finZ[Math.floor(r() * finZ.length)], 0.14, 0.5, 0.14]);
+  add(2, ct, mat.w);
+
+  function metal(level, dir, pitch, width, thick, y, material, minL, maxL) {
+    const out = [];
+    for (let t = -HALF + pitch / 2; t < HALF; t += pitch) {
+      let s = -HALF + 0.3;
+      while (s < HALF - 0.5) {
+        const L = Math.min(minL + r() * (maxL - minL), HALF - 0.3 - s);
+        if (L > 0.4 && r() < 0.85) {
+          const c = s + L / 2;
+          out.push(dir === 'x' ? [c, y + thick / 2, t, L, thick, width] : [t, y + thick / 2, c, width, thick, L]);
+        }
+        s += L + 0.25 + r() * 1.2;
+      }
+    }
+    add(level, out, material);
+    return { out, dir };
+  }
+  function vias(level, seg, y, h, size, n) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const b = seg.out[Math.floor(r() * seg.out.length)];
+      const along = (r() - 0.5) * 0.8;
+      out.push(seg.dir === 'x' ? [b[0] + along * b[3], y + h / 2, b[2], size, h, size] : [b[0], y + h / 2, b[2] + along * b[5], size, h, size]);
+    }
+    add(level, out, mat.w);
+  }
+  const m1 = metal(3, 'x', 0.6, 0.22, 0.35, 1.07, mat.cu, 1, 6);
+  vias(4, m1, 1.42, 0.33, 0.2, 260);
+  const m2 = metal(5, 'z', 0.8, 0.28, 0.45, 1.75, mat.cu, 1.5, 8);
+  vias(6, m2, 2.2, 0.35, 0.26, 200);
+  const m3 = metal(7, 'x', 1.4, 0.42, 0.6, 2.55, mat.cu2, 2, 10);
+  vias(8, m3, 3.15, 0.4, 0.36, 110);
+  metal(9, 'z', 2.6, 0.9, 0.9, 3.55, mat.cu2, 4, 22);
+  // V4 + M5 power straps: continue the surrounding chip surface's top metals
+  const v4 = [], m5 = [[0, 5.5, -4, 24, 1.1, 3], [0, 5.5, 4, 24, 1.1, 3]];
+  for (let i = 0; i < 36; i++) v4.push([-10.7 + Math.floor(r() * 9) * 2.6, 4.7, (i % 2 ? 4 : -4) + (r() - 0.5) * 2.2, 0.5, 0.5, 0.5]);
+  add(10, v4, mat.w);
+  add(11, m5, mat.cu2);
+  [[3, 1.05], [5, 1.73], [7, 2.53], [9, 3.53]].forEach(([lv, y]) => add(lv, [[0, y, 0, 24, 0.04, 24]], mat.ox, false));
+  return { root, inner, layers, mat };
+}
+const stack = buildStack();
+scene.add(stack.root);
+
+/* ------------------------------------------------------------------
+   The chip surface around the stack: glossy dielectric with
+   iridescent passivation, copper M4/M5 top metal, vias, and a pit
+   with a layered cross-section the stack lifts out of.
+   ------------------------------------------------------------------ */
+function crossSectionTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
+  const x = c.getContext('2d'), r = rng(808), Hc = 256;
+  const Y = (y) => ((3.55 - y) / 4.75) * Hc;
+  x.fillStyle = '#1b2340'; x.fillRect(0, 0, 1024, Hc);
+  x.fillStyle = '#3a4150'; x.fillRect(0, Y(0), 1024, Hc - Y(0));
+  x.fillStyle = '#9aa3b8'; for (let i = 2; i < 1024; i += 11) x.fillRect(i, Y(0.4), 5, Y(0) - Y(0.4));
+  x.fillStyle = '#b43a50'; for (let i = 6; i < 1024; i += 38) x.fillRect(i, Y(0.64), 13, Y(0.4) - Y(0.64));
+  const row = (y0, y1, w, pitch, col) => { x.fillStyle = col; for (let i = (pitch - w) / 2; i < 1024; i += pitch) if (r() < 0.82) x.fillRect(i, Y(y1), w, Y(y0) - Y(y1)); };
+  row(0.55, 1.05, 4, 38, '#d6dae1');
+  row(1.07, 1.42, 10, 26, '#e39462');
+  row(1.42, 1.75, 5, 52, '#d6dae1');
+  row(1.75, 2.2, 13, 34, '#e39462');
+  row(2.2, 2.55, 6, 68, '#d6dae1');
+  row(2.55, 3.15, 20, 60, '#d98650');
+  x.fillStyle = 'rgba(170,195,255,.28)'; [1.05, 1.73, 2.53, 3.53].forEach((y) => x.fillRect(0, Y(y), 1024, 2));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
+  return t;
+}
+
+function buildField(lite) {
+  const root = new THREE.Group(); root.scale.setScalar(0.001);
+  const inner = new THREE.Group(); root.add(inner);
+  const r = rng(321), EXT = lite ? 220 : 400, HOLE = 12.2;
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const slabMat = new THREE.MeshPhysicalMaterial({
+    color: '#161d33', roughness: 0.3, metalness: 0.15, clearcoat: 0.85, clearcoatRoughness: 0.16,
+    iridescence: 0.6, iridescenceIOR: 1.45, iridescenceThicknessRange: [250, 700],
+  });
+  const yb = -1.2, yt = 3.55, h = yt - yb, yc = (yt + yb) / 2;
+  {
+    const shp = new THREE.Shape(); shp.absarc(0, 0, EXT, 0, Math.PI * 2, false);
+    const hole = new THREE.Path(); hole.moveTo(-HOLE, -HOLE); hole.lineTo(-HOLE, HOLE); hole.lineTo(HOLE, HOLE); hole.lineTo(HOLE, -HOLE); hole.lineTo(-HOLE, -HOLE);
+    shp.holes.push(hole);
+    const g = new THREE.ExtrudeGeometry(shp, { depth: h, bevelEnabled: false, curveSegments: 96 });
+    g.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(g, slabMat); m.position.y = yb; m.receiveShadow = true; inner.add(m);
+  }
+  const wallMat = new THREE.MeshStandardMaterial({ map: crossSectionTexture(), roughness: 0.45, metalness: 0.25 });
+  const wallGeo = new THREE.PlaneGeometry(2 * HOLE, h);
+  [[0, -HOLE, 0], [0, HOLE, Math.PI], [-HOLE, 0, Math.PI / 2], [HOLE, 0, -Math.PI / 2]].forEach(([x, z, ry]) => {
+    const m = new THREE.Mesh(wallGeo, wallMat); m.position.set(x, yc, z); m.rotation.y = ry; m.receiveShadow = true; inner.add(m);
+  });
+
+  const floor = new THREE.Mesh(box, stack.mat.si); floor.position.set(0, -1.6, 0); floor.scale.set(2 * HOLE, 0.8, 2 * HOLE); floor.receiveShadow = true; inner.add(floor);
+  const fieldCu = new THREE.MeshStandardMaterial({ color: '#a9653c', metalness: 1, roughness: 0.4 });
+  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c27a47', metalness: 1, roughness: 0.32 });
+  const m4 = [], v4 = [], m5 = [];
+  const thin = (x, z) => r() < 1 - 0.55 * clamp((Math.hypot(x, z) - 120) / (EXT - 120), 0, 1);
+  const seg4 = (x, z0, z1) => {
+    m4.push([x, yt + 0.45, (z0 + z1) / 2, 0.9, 0.9, z1 - z0]);
+    const n = Math.max(1, Math.floor((z1 - z0) / 5));
+    for (let i = 0; i < n; i++) if (r() < 0.45) v4.push([x, yt + 1.15, z0 + ((i + 0.5) * (z1 - z0)) / n, 0.5, 0.5, 0.5]);
+  };
+  for (let x = -10.7 - Math.floor((EXT - 12) / 2.6) * 2.6; x < EXT - 1; x += 2.6) {
+    const zr = Math.sqrt(Math.max(0, (EXT - 3) ** 2 - x * x));
+    let z = -zr;
+    while (z < zr - 1) {
+      const L = Math.min(4 + r() * 26, zr - z);
+      if (r() < 0.72 && L > 1) {
+        const z0 = z, z1 = z + L;
+        if (Math.abs(x) < HOLE + 0.5 && z1 > -HOLE - 0.4 && z0 < HOLE + 0.4) {
+          if (Math.min(z1, -HOLE - 0.4) - z0 > 1) seg4(x, z0, Math.min(z1, -HOLE - 0.4));
+          if (z1 - Math.max(z0, HOLE + 0.4) > 1) seg4(x, Math.max(z0, HOLE + 0.4), z1);
+        } else if (thin(x, (z0 + z1) / 2)) seg4(x, z0, z1);
+      }
+      z += L + 0.8 + r() * 5;
+    }
+  }
+  for (let z = Math.ceil((-EXT - 2) / 8) * 8 + 4; z < EXT - 2; z += 8) {
+    const xr = Math.sqrt(Math.max(0, (EXT - 4) ** 2 - z * z));
+    let x = -xr;
+    while (x < xr - 2) {
+      const L = Math.min(20 + r() * 70, xr - x);
+      if (r() < 0.8 && L > 4) {
+        const x0 = x, x1 = x + L;
+        if (Math.abs(z) < HOLE + 1.6 && x1 > -HOLE - 0.4 && x0 < HOLE + 0.4) {
+          if (Math.min(x1, -HOLE - 0.4) - x0 > 2) m5.push([(x0 + Math.min(x1, -HOLE - 0.4)) / 2, 5.5, z, Math.min(x1, -HOLE - 0.4) - x0, 1.1, 3]);
+          if (x1 - Math.max(x0, HOLE + 0.4) > 2) m5.push([(Math.max(x0, HOLE + 0.4) + x1) / 2, 5.5, z, x1 - Math.max(x0, HOLE + 0.4), 1.1, 3]);
+        } else if (thin(x, z)) m5.push([(x0 + x1) / 2, 5.5, z, L, 1.1, 3]);
+      }
+      x += L + 1 + r() * 6;
+    }
+  }
+  const m4x = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+  const inst = (items, material) => {
+    const im = new THREE.InstancedMesh(box, material, items.length);
+    items.forEach((b, i) => { pv.set(b[0], b[1], b[2]); sv.set(b[3], b[4], b[5]); m4x.compose(pv, q, sv); im.setMatrixAt(i, m4x); });
+    im.castShadow = true; im.receiveShadow = true; inner.add(im);
+  };
+  inst(m4, fieldCu); inst(v4, stack.mat.w); inst(m5, fieldCu2);
+  return { root, inner, ext: EXT };
+}
+const field = buildField(small);
+waferMat.uniforms.uSinkR.value = field.ext * 0.001;
+
+/* ------------------------------------------------------------------
+   E-BEAM INSPECTION (recreated from the reference animation):
+   chrome e-beam column over the wafer, glowing beams, multibeam
+   inspection frames, and a gray SEM world where a beam scans a
+   nanoscale pattern and a red box locks onto a defect.
+   ------------------------------------------------------------------ */
+const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 28, 1, true).translate(0, 0.5, 0);
+function beamMaterial(color) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0 } },
+    vertexShader: /* glsl */`
+      varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){
+        vY = position.y;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor; uniform float uOpacity;
+      varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){
+        float f = abs(dot(normalize(vN), normalize(vV)));
+        float core = pow(f, 2.2);
+        vec3 c = mix(uColor, vec3(1.0), core * 0.7) * (0.35 + 1.9 * core);
+        float a = (0.1 + core) * uOpacity * (1.0 - smoothstep(0.55, 1.0, vY));
+        gl_FragColor = vec4(c * a, a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+}
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(235,220,255,.75)');
+  g.addColorStop(0.5, 'rgba(180,140,255,.18)'); g.addColorStop(1, 'rgba(160,120,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const glowSprite = (col) => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+
+/* ---- high-contrast studio reflections for chrome (dark room + softboxes) ---- */
+const studioEnv = (() => {
+  const es = new THREE.Scene();
+  es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ color: '#05070a', side: THREE.BackSide })));
+  const panel = (w, h, x, y, z, k, tint = '#ffffff') => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m);
+  };
+  panel(46, 8, 0, 30, -10, 10);          // long overhead strip
+  panel(30, 14, 0, 18, 30, 3.2, '#eef3ff');  // broad front fill
+  panel(14, 34, 34, 10, 20, 4);
+  panel(8, 30, -32, 8, 8, 6);            // tall side softbox
+  panel(8, 30, 30, 6, -14, 5, '#dfe8ff');
+  panel(26, 10, 10, 14, 34, 4, '#fff1e0');
+  panel(60, 4, 0, -6, -38, 1.6, '#9fb2d6');  // floor bounce
+  const tex = pmrem.fromScene(es, 0.02).texture;
+  return tex;
+})();
+
+/* ---- chrome e-beam column ---- */
+function buildColumn() {
+  const g = new THREE.Group(); g.position.set(Wc.x, 0, Wc.y);
+  const chrome = new THREE.MeshStandardMaterial({ color: '#eef1f5', metalness: 1, roughness: 0.1, envMap: studioEnv, envMapIntensity: 1.6 });
+  const satin = new THREE.MeshStandardMaterial({ color: '#d2d7de', metalness: 1, roughness: 0.28, envMap: studioEnv, envMapIntensity: 1.5 });
+  const black = new THREE.MeshStandardMaterial({ color: '#07080b', metalness: 0.3, roughness: 0.55 });
+  const C = (r1, r2, h, s = 64) => new THREE.CylinderGeometry(r1, r2, h, s);
+  const put = (parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m; };
+  const r = rng(404);
+  // lower drum that hovers just above the wafer
+  const y0 = 20;
+  put(g, C(103, 103, 4, 128), chrome, 0, y0 + 2, 0);
+  put(g, C(97, 97, 32, 128), satin, 0, y0 + 20, 0);
+  put(g, C(101, 101, 3, 128), chrome, 0, y0 + 37.5, 0);
+  put(g, C(18, 4, 6, 48), black, 0, y0 - 1, 0);                          // beam aperture
+  const hexG = C(1, 1, 1, 6), boltG = C(1, 1, 1, 16);
+  for (let i = 0; i < 12; i++) {                                           // clamp brackets with bolts
+    const a = (i / 12) * Math.PI * 2 + 0.12, br = new THREE.Group();
+    br.position.set(Math.cos(a) * 99, y0 + 18, Math.sin(a) * 99); br.rotation.y = Math.PI / 2 - a; g.add(br);
+    put(br, new THREE.BoxGeometry(15, 24, 7), chrome, 0, 0, 2.5);
+    put(br, new THREE.BoxGeometry(18, 7, 9), satin, 0, -12, 4);
+    [[-3.5, 6], [3.5, 6], [-3.5, -2], [3.5, -2]].forEach(([bx, by]) => { const b = put(br, boltG, black, bx, by, 6.2, Math.PI / 2); b.scale.set(1.6, 0.6, 1.6); });
+  }
+  // stacked vacuum column
+  let y = y0 + 39;
+  [[64, 26, satin], [68, 5, chrome], [55, 46, chrome], [60, 6, satin], [50, 54, chrome], [56, 6, chrome], [40, 46, satin], [44, 5, chrome], [30, 40, chrome]].forEach(([rad, h, m]) => {
+    put(g, C(rad, rad, h, 96), m, 0, y + h / 2, 0); y += h;
+  });
+  // flanged ports sticking out of the column
+  for (let k = 0; k < 9; k++) {
+    const a = k * 0.72 + 0.4, py = y0 + 70 + (k % 4) * 30 + r() * 8, pr = 8 + (k % 3) * 4.5, len = 48 + (k % 2) * 26 + r() * 10;
+    const port = new THREE.Group(); port.position.set(0, py, 0); port.rotation.y = Math.PI / 2 - a; port.rotation.x = (r() - 0.5) * 0.35; g.add(port);
+    const z0 = 38;
+    put(port, C(pr, pr, len, 48), chrome, 0, 0, z0 + len / 2, Math.PI / 2);
+    put(port, C(pr * 1.75, pr * 1.75, 5, 48), satin, 0, 0, z0 + len, Math.PI / 2);
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(pr * 0.78, 40), black); hole.position.set(0, 0, z0 + len + 2.6); port.add(hole);
+    for (let b = 0; b < 8; b++) { const t = (b / 8) * Math.PI * 2; const bo = put(port, hexG, chrome, Math.cos(t) * pr * 1.35, Math.sin(t) * pr * 1.35, z0 + len + 3, Math.PI / 2); bo.scale.set(1.3, 1.4, 1.3); }
+    if (k % 3 === 0) put(port, new THREE.BoxGeometry(pr * 2.4, pr * 2.4, 14), satin, 0, 0, z0 + len * 0.45);   // valve body
+  }
+  // rods, gauges and cable posts around the column
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + 0.25, rr = 78 + (k % 2) * 8;
+    put(g, C(2.6, 2.6, 70 + (k % 3) * 25, 20), chrome, Math.cos(a) * rr, y0 + 75, Math.sin(a) * rr);
+    if (k % 2 === 0) put(g, new THREE.BoxGeometry(14, 20, 12), satin, Math.cos(a) * rr, y0 + 112, Math.sin(a) * rr, 0, -a);
+  }
+  return g;
+}
+const column = buildColumn();
+scene.add(column);
+
+const heroBeam = new THREE.Mesh(beamGeo, beamMaterial('#c7b2ff'));
+heroBeam.position.set(Wc.x, 0, Wc.y); heroBeam.scale.set(0.7, 20, 0.7); heroBeam.renderOrder = 5;
+scene.add(heroBeam);
+const heroGlow = glowSprite('#dcd0ff'); heroGlow.position.set(Wc.x, 0.3, Wc.y); heroGlow.scale.set(22, 22, 1); scene.add(heroGlow);
+
+/* ---- multibeam inspection frames over the wafer ---- */
+function buildMultibeam() {
+  const g = new THREE.Group(), r = rng(99), items = [];
+  const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+  const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const cx = (Wc.x + Dc.x) / 2, cz = (Wc.y + Dc.y) / 2;
+  let tries = 0;
+  while (items.length < 54 && tries++ < 2000) {
+    const x = cx + (r() - 0.5) * 230, z = cz + (r() - 0.55) * 170;
+    if (Math.hypot(x - Wc.x, z - Wc.y) > WAFER_R - 14) continue;
+    if (items.some((it) => Math.abs(it.x - x) < 11 && Math.abs(it.z - z) < 11)) continue;
+    const red = items.length === 5, beam = items.length < 14 || red;
+    const col = red ? '#ff3b52' : '#eef3ff';
+    const s = red ? 9 : 6 + r() * 7;
+    const frame = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    frame.scale.set(s, 2.2, s); frame.position.set(x, 1.1 + r() * 3, z); g.add(frame);
+    const fill = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    fill.scale.set(s, 1, s); fill.position.set(x, frame.position.y - 1.05, z); g.add(fill);
+    let b = null;
+    if (beam) { b = new THREE.Mesh(beamGeo, beamMaterial(red ? '#ff4a5c' : '#f1e8ff')); b.scale.set(red ? 0.75 : 0.55, 520, red ? 0.75 : 0.55); b.position.set(x, frame.position.y, z); g.add(b); }
+    items.push({ x, z, frame, fill, beam: b, red, t0: red ? 0.62 : r() * 0.7 });
+  }
+  return { g, items };
+}
+const multi = buildMultibeam();
+scene.add(multi.g);
+
+/* ---- SEM world: gray nanoscale pattern, scanning beam, defect ---- */
+function buildSEM(lite) {
+  const root = new THREE.Group(); root.scale.setScalar(0.001);
+  const R = lite ? 70 : 110, G = 1.3, LW = 0.56, LH = 0.42, N = Math.floor((2 * R) / G);
+  const gray = new THREE.MeshStandardMaterial({ color: '#a2a6ac', roughness: 0.78, metalness: 0.02 });
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), gray);
+  base.rotation.x = -Math.PI / 2; base.position.y = 0.05; base.receiveShadow = true; root.add(base);
+
+  const r = rng(2468), occ = new Uint8Array(N * N);
+  const inb = (i, j) => i > 0 && j > 0 && i < N - 1 && j < N - 1;
+  const isFree = (i, j) => inb(i, j) && !occ[j * N + i];
+  const canStep = (i, j, pi, pj) => {
+    if (!isFree(i, j)) return false;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + di, nj = j + dj; if ((ni !== pi || nj !== pj) && inb(ni, nj) && occ[nj * N + ni]) return false; }
+    return true;
+  };
+  // keep a clear lane for the defect
+  const defI = Math.floor(N / 2) + 4, defJ = Math.floor(N / 2);
+  occ[defJ * N + defI] = 2; occ[defJ * N + defI + 1] = 2;
+  const runs = [];
+  for (let attempt = 0; attempt < N * N * 2.2; attempt++) {
+    let ci = 1 + Math.floor(r() * (N - 2)), cj = 1 + Math.floor(r() * (N - 2));
+    if (!canStep(ci, cj, -9, -9)) continue;
+    occ[cj * N + ci] = 1;
+    const path = [[ci, cj]];
+    let dx = r() < 0.5 ? 1 : -1;
+    const turns = 2 + Math.floor(r() * 4);
+    for (let t = 0; t < turns; t++) {
+      const len = 2 + Math.floor(r() * 7);
+      for (let s = 0; s < len; s++) { const ni = ci + dx; if (!canStep(ni, cj, ci, cj)) break; ci = ni; occ[cj * N + ci] = 1; path.push([ci, cj]); }
+      if (t === turns - 1) break;
+      const dy = r() < 0.5 ? 1 : -1;
+      let ok = true;
+      for (let s = 0; s < 2; s++) { const nj = cj + dy; if (!canStep(ci, nj, ci, cj)) { ok = false; break; } cj = nj; occ[cj * N + ci] = 1; path.push([ci, cj]); }
+      if (!ok) break;
+      if (r() < 0.75) dx = -dx;
+    }
+    // merge collinear steps into straight runs
+    if (path.length < 3) continue;
+    let a0 = 0;
+    for (let k = 2; k < path.length; k++) {
+      const d1x = path[k - 1][0] - path[k - 2][0], d1y = path[k - 1][1] - path[k - 2][1];
+      const d2x = path[k][0] - path[k - 1][0], d2y = path[k][1] - path[k - 1][1];
+      if (d1x !== d2x || d1y !== d2y) { runs.push([path[a0], path[k - 1]]); a0 = k - 1; }
+    }
+    runs.push([path[a0], path[path.length - 1]]);
+  }
+  const cxOf = (i) => -R + (i + 0.5) * G, czOf = (j) => -R + (j + 0.5) * G;
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), gray, runs.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+  runs.forEach(([p0, p1], i) => {
+    const x0 = cxOf(Math.min(p0[0], p1[0])), x1 = cxOf(Math.max(p0[0], p1[0]));
+    const z0 = czOf(Math.min(p0[1], p1[1])), z1 = czOf(Math.max(p0[1], p1[1]));
+    pv.set((x0 + x1) / 2, LH / 2 + 0.05, (z0 + z1) / 2); sv.set(x1 - x0 + LW, LH, z1 - z0 + LW);
+    m4.compose(pv, q, sv); im.setMatrixAt(i, m4);
+  });
+  im.castShadow = true; im.receiveShadow = true; root.add(im);
+
+  // the defect: a small bridge blob between two lines
+  const dx0 = cxOf(defI) + G * 0.5, dz0 = czOf(defJ);
+  const defMat = new THREE.MeshStandardMaterial({ color: '#b8bbc1', roughness: 0.6, emissive: new THREE.Color('#ffe2ec'), emissiveIntensity: 0 });
+  const defect = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), defMat);
+  defect.scale.set(0.7, 0.32, 0.45); defect.position.set(dx0, 0.12, dz0); defect.castShadow = true; root.add(defect);
+  const redMat = new THREE.LineBasicMaterial({ color: '#ff3448', transparent: true, opacity: 0, depthWrite: false });
+  const redBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), redMat);
+  redBox.scale.set(2.6, 1.4, 2.6); redBox.position.set(dx0, 0.75, dz0); root.add(redBox);
+  const redFill = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff2a40', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  redFill.scale.copy(redBox.scale); redFill.position.copy(redBox.position); root.add(redFill);
+  const redGlow = glowSprite('#ff4a5c'); redGlow.position.set(dx0, 0.4, dz0); redGlow.scale.set(5, 5, 1); root.add(redGlow);
+  // scanning beam
+  const beam = new THREE.Mesh(beamGeo, beamMaterial('#c9b2ff')); beam.scale.set(0.95, 240, 0.95); beam.renderOrder = 6; root.add(beam);
+  const spot = glowSprite('#d8c8ff'); spot.scale.set(7, 7, 1); root.add(spot);
+  return { root, beam, spot, defect, defMat, redMat, redFill, redGlow, dx: dx0, dz: dz0 };
+}
+const sem = buildSEM(small);
+scene.add(sem.root);
+const DEF = { x: sem.dx * 0.001, z: sem.dz * 0.001 };
+const DARK = new THREE.Color('#0b1017'), SEMGRAY = new THREE.Color('#a4a8ae');
+scene.add(field.root);
+
+/* ------------------------------------------------------------------
+   Lights
+   ------------------------------------------------------------------ */
+const hemi = new THREE.HemisphereLight('#c9d8f5', '#141a24', 0.35);
+scene.add(hemi);
+const key = new THREE.DirectionalLight('#ffffff', 1.1);
+key.position.set(-300, 600, 400); scene.add(key);
+// shadow-casting light for the micro-scale surface + stack
+const micro = new THREE.DirectionalLight('#fff4ea', 2.3);
+micro.position.set(0.05, 0.1, 0.07);
+micro.target.position.set(0, 0, 0);
+micro.castShadow = true;
+micro.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+Object.assign(micro.shadow.camera, { left: -0.045, right: 0.045, top: 0.045, bottom: -0.045, near: 0.001, far: 0.3 });
+micro.shadow.bias = -0.00002; micro.shadow.normalBias = 0.00003;
+scene.add(micro, micro.target);
+
+/* ------------------------------------------------------------------
+   Post-processing
+   ------------------------------------------------------------------ */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 0.9);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let W = 0, H = 0;
+function resize() {
+  W = canvas.clientWidth; H = canvas.clientHeight;
+  renderer.setSize(W, H, false);
+  composer.setSize(W, H);
+  camera.aspect = W / H; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+/* ------------------------------------------------------------------
+   Camera path: monotone cubic (log distance) + Catmull-Rom (direction)
+   so the flight never stops between levels.
+   ------------------------------------------------------------------ */
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const nrm = (x, y, z) => V3(x, y, z).normalize();
+const KF = [
+  { p: 0.02, t: V3(Wc.x, 70, Wc.y), d: nrm(0.55, 0.62, 0.85), dist: 620 },
+  { p: 0.16, t: V3(Wc.x, 16, Wc.y + 20), d: nrm(0.3, 0.1, 1), dist: 250 },
+  { p: 0.32, t: V3((Wc.x + Dc.x) / 2, 0, (Wc.y + Dc.y) / 2), d: nrm(0.15, 0.5, 1), dist: 340 },
+  { p: 0.44, t: V3(Dc.x, 0, Dc.y), d: nrm(0.3, 1, 0.55), dist: 36 },
+  { p: 0.55, t: V3(Bc.x, 0, Bc.y), d: nrm(0.36, 1, 0.62), dist: 13.5 },
+  { p: 0.665, t: V3(DEF.x - 0.009, 0.002, DEF.z), d: nrm(0.16, 0.42, 1), dist: 0.085 },
+  { p: 0.77, t: V3(DEF.x, 0.0012, DEF.z), d: nrm(0.34, 0.36, 1), dist: 0.04 },
+  { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
+  { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
+];
+const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK'];
+const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
+const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
+const SL = new Array(NK).fill(0);
+{
+  const dk = []; for (let i = 0; i < NK - 1; i++) dk.push((LD[i + 1] - LD[i]) / (PP[i + 1] - PP[i]));
+  for (let i = 1; i < NK - 1; i++) {
+    if (dk[i - 1] * dk[i] <= 0) continue;
+    const h0 = PP[i] - PP[i - 1], h1 = PP[i + 1] - PP[i];
+    const w1 = 2 * h1 + h0, w2 = h1 + 2 * h0;
+    SL[i] = (w1 + w2) / (w1 / dk[i - 1] + w2 / dk[i]);
+  }
+}
+const _t = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3();
+function cameraAt(p) {
+  if (p <= PP[0]) return { target: _t.copy(KF[0].t), dir: _d.copy(KF[0].d), dist: KF[0].dist };
+  if (p >= PP[NK - 1]) return { target: _t.copy(KF[NK - 1].t), dir: _d.copy(KF[NK - 1].d), dist: KF[NK - 1].dist };
+  let i = 0; while (p > PP[i + 1]) i++;
+  const hh = PP[i + 1] - PP[i], t = (p - PP[i]) / hh, t2 = t * t, t3 = t2 * t;
+  const ld = (2 * t3 - 3 * t2 + 1) * LD[i] + (t3 - 2 * t2 + t) * hh * SL[i] + (-2 * t3 + 3 * t2) * LD[i + 1] + (t3 - t2) * hh * SL[i + 1];
+  const dist = Math.exp(ld);
+  const A = KF[i], B = KF[i + 1];
+  const w = Math.abs(A.dist - B.dist) < 1e-9 ? t : (1 - dist / A.dist) / (1 - B.dist / A.dist);
+  _t.lerpVectors(A.t, B.t, clamp(w, 0, 1));
+  const P0 = KF[Math.max(0, i - 1)].d, P1 = A.d, P2 = B.d, P3 = KF[Math.min(NK - 1, i + 2)].d;
+  _d.set(0, 0, 0)
+    .addScaledVector(P1, 2)
+    .addScaledVector(_a.copy(P2).sub(P0), t)
+    .addScaledVector(_a.copy(P0).multiplyScalar(2).addScaledVector(P1, -5).addScaledVector(P2, 4).sub(P3), t2)
+    .addScaledVector(_a.copy(P1).multiplyScalar(3).sub(P0).addScaledVector(P2, -3).add(P3), t3)
+    .multiplyScalar(0.5).normalize();
+  return { target: _t, dir: _d, dist };
+}
+
+/* ------------------------------------------------------------------
+   Interaction + overlays
+   ------------------------------------------------------------------ */
+const mouse = { x: 0, y: 0, nx: 0, ny: 0, inside: false };
+canvas.addEventListener('pointermove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
+  mouse.nx = (mouse.x / r.width) * 2 - 1; mouse.ny = (mouse.y / r.height) * 2 - 1; mouse.inside = true;
+});
+canvas.addEventListener('pointerleave', () => { mouse.inside = false; mouse.nx = mouse.ny = 0; });
+
+const caps = [...document.querySelectorAll('.cap')];
+const ladder = [...document.querySelectorAll('.ladder li')];
+const legend = document.getElementById('legend');
+const hint = document.getElementById('scrollHint');
+const hud = {
+  level: document.getElementById('hudLevel'), fov: document.getElementById('hudFov'),
+  mag: document.getElementById('hudMag'), probe: document.getElementById('hudProbe'),
+};
+const setText = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
+const fmtLen = (mm) => mm >= 1 ? `${mm.toFixed(mm >= 10 ? 0 : 1)} mm` : mm * 1000 >= 1 ? `${(mm * 1000).toFixed(mm * 1000 >= 10 ? 0 : 1)} µm` : `${Math.round(mm * 1e6)} nm`;
+
+function scrollP() {
+  const r = hero.getBoundingClientRect();
+  const range = r.height - innerHeight;
+  return range > 0 ? clamp(-r.top / range, 0, 1) : 0;
+}
+
+const ray = new THREE.Raycaster();
+const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const hitP = new THREE.Vector3();
+let sp = scrollP(), last = performance.now(), pmx = 0, pmy = 0;
+const yAxis = new THREE.Vector3(0, 1, 0);
+const fogCol = new THREE.Color('#0e141d');
+scene.fog = new THREE.Fog(fogCol, 1000, 4000);
+waferMat.uniforms.uFogC.value = scene.fog.color;
+scene.background = new THREE.Color('#0e141d');
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(64, now - last); last = now;
+  const tp = scrollP();
+  sp = reduceMotion ? tp : sp + (tp - sp) * (1 - Math.exp(-dt / 140));
+  if (Math.abs(tp - sp) < 1e-6) sp = tp;
+  if (hero.getBoundingClientRect().bottom <= 0) return;
+  const p = sp;
+
+  pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
+  const cam = cameraAt(p);
+  const dir = cam.dir.clone();
+  const heroK = 1 - sstep(0.02, 0.14, p);
+  const endK = sstep(0.8, 0.95, p);
+  const orbit = reduceMotion ? 0 : 0.22 * Math.sin(now * 0.00011) * heroK + 0.3 * Math.sin(now * 0.00014) * endK;
+  dir.applyAxisAngle(yAxis, orbit - pmx * (0.16 * heroK + 0.05 + 0.15 * endK));
+  dir.y += pmy * (0.1 * heroK + 0.04); dir.normalize();
+
+  const aspect = W / H;
+  const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
+  const dist = cam.dist * fit;
+  camera.position.copy(cam.target).addScaledVector(dir, dist);
+  camera.near = dist * 0.02; camera.far = dist * 60 + 4000;
+  camera.lookAt(cam.target);
+  const shift = aspect > 1.1 ? 0.13 * sstep(0.06, 0.12, p) * (1 - 0.45 * sstep(0.8, 0.95, p)) : 0;
+  if (shift > 0.001) camera.setViewOffset(W, H, -W * shift, 0, W, H); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+
+  // atmospheric depth: fog scales with the zoom level
+  // SEM world: fade through a gray "whiteout" in and out, like the reference cut
+  const semK = sstep(0.585, 0.635, p) * (1 - sstep(0.785, 0.825, p));
+  const flash = 1 - Math.abs(2 * semK - 1);
+  scene.fog.color.copy(DARK).lerp(SEMGRAY, semK);
+  scene.background.copy(scene.fog.color);
+  scene.fog.near = dist * lerp(1.3, 0.04, flash); scene.fog.far = dist * lerp(4.8, 0.7, flash);
+  hemi.intensity = lerp(0.35, 1.5, semK);
+  micro.intensity = lerp(2.3, 1.7, semK);
+  waferMat.uniforms.uFogN.value = scene.fog.near; waferMat.uniforms.uFogF.value = scene.fog.far;
+
+  // chip surface extrudes into 3D, then the stack lifts out of its pit and explodes
+  const rise = sstep(0.78, 0.83, p);
+  const e = sstep(0.87, 0.97, p);
+  field.root.visible = stack.root.visible = rise > 0.001;
+  field.inner.position.y = -7 * (1 - rise);
+  stack.inner.position.y = -7 * (1 - rise) + 6.5 * sstep(0, 0.45, e);
+  stack.layers.forEach((L) => { L.position.y = sstep(0.3, 1, e) * L.userData.level * 0.85; });
+  waferMat.uniforms.uDim.value = 0.6 * rise;
+  waferMat.uniforms.uSink.value = sstep(0.76, 0.8, p);
+  waferMat.uniforms.uDifK.value = lerp(1, 0.3, clamp(Math.log(13.5 / dist) / Math.log(13.5 / 0.15), 0, 1));
+  waferMat.uniforms.uPit.value = e > 0.001 ? 0.0122 : 0;
+
+  // wafer-map probe
+  let probe = '—';
+  waferMat.uniforms.uHoverOn.value = 0;
+  if (mouse.inside && dist > 40) {
+    ray.setFromCamera({ x: mouse.nx, y: -mouse.ny }, camera);
+    if (ray.ray.intersectPlane(ground, hitP) && Math.hypot(hitP.x - Wc.x, hitP.z - Wc.y) < WAFER_R - 3) {
+      const gx = Math.floor((hitP.x - Dc.x) / PITCH_MM + 0.5), gz = Math.floor((hitP.z - Dc.y) / PITCH_MM + 0.5);
+      waferMat.uniforms.uHover.value.set(gx, gz);
+      waferMat.uniforms.uHoverOn.value = 1;
+      probe = `DIE [${gx},${gz}] · BIN 1 PASS`;
+    }
+  } else if (mouse.inside) {
+    probe = 'x/y locked to target';
+  }
+
+  // ---- e-beam column, hero beam, multibeam, SEM scan ----
+  const lift = sstep(0.2, 0.31, p) * 1300;
+  column.position.y = lift;
+  column.visible = lift < 1250;
+  const hb = sstep(0.1, 0.15, p) * (1 - sstep(0.27, 0.31, p));
+  heroBeam.material.uniforms.uOpacity.value = hb * (0.85 + 0.15 * Math.sin(now * 0.02));
+  heroBeam.scale.y = 20 + lift; heroBeam.visible = hb > 0.001;
+  heroGlow.material.opacity = hb; heroGlow.visible = hb > 0.001;
+  const mb = sstep(0.24, 0.39, p), mbOut = 1 - sstep(0.42, 0.47, p);
+  multi.g.visible = mb > 0.001 && mbOut > 0.001;
+  for (const it of multi.items) {
+    const v = sstep(it.t0, it.t0 + 0.12, mb) * mbOut;
+    const pulse = it.red ? 0.75 + 0.25 * Math.sin(now * 0.008) : 1;
+    it.frame.material.opacity = v * 0.9 * pulse;
+    it.fill.material.opacity = v * (it.red ? 0.3 : 0.08) * pulse;
+    if (it.beam) it.beam.material.uniforms.uOpacity.value = v * (it.red ? 1 : 0.7);
+  }
+  sem.root.visible = semK > 0.001;
+  if (sem.root.visible) {
+    const scan = sstep(0.645, 0.775, p);
+    const bx = lerp(sem.dx - 20, sem.dx + 5, scan) + (reduceMotion ? 0 : Math.sin(now * 0.0021) * 0.35);
+    sem.beam.position.set(bx, 0, sem.dz); sem.spot.position.set(bx, 0.35, sem.dz);
+    sem.beam.material.uniforms.uOpacity.value = semK * (0.9 + 0.1 * Math.sin(now * 0.03));
+    sem.spot.material.opacity = semK;
+    const near = Math.exp(-(((bx - sem.dx) / 1.6) ** 2));
+    const found = sstep(sem.dx - 0.6, sem.dx + 1.8, bx);
+    sem.defMat.emissiveIntensity = 2.2 * near + 0.5 * found;
+    const blink = 0.8 + 0.2 * Math.sin(now * 0.009);
+    sem.redMat.opacity = found * semK * blink;
+    sem.redFill.material.opacity = found * semK * 0.16 * blink;
+    sem.redGlow.material.opacity = found * semK * 0.8;
+  }
+
+  composer.render();
+
+  caps.forEach((c) => {
+    const i = +c.dataset.in, o = +c.dataset.out;
+    const v = sstep(i, i + 0.035, p) * (1 - sstep(o - 0.035, o, p));
+    c.style.opacity = v.toFixed(3);
+    c.style.transform = `translateY(${((1 - v) * 18).toFixed(1)}px)`;
+    c.style.visibility = v < 0.01 ? 'hidden' : 'visible';
+    c.style.pointerEvents = v > 0.6 ? 'auto' : 'none';
+  });
+  if (hint) hint.style.opacity = (1 - sstep(0.01, 0.05, p)).toFixed(3);
+  let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
+  ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
+  if (legend) legend.classList.toggle('show', lvl >= 5);
+  const fov = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  setText(hud.level, LVL[lvl]);
+  setText(hud.fov, fmtLen(fov));
+  setText(hud.mag, '×' + Math.max(1, Math.round(300 / fov)).toLocaleString());
+  setText(hud.probe, probe);
+}
+
+if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 900); }
+requestAnimationFrame(frame);

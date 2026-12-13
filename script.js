@@ -1,0 +1,95 @@
+/* =====================================================================
+   PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
+   photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
+   ===================================================================== */
+import { drawDieThumb } from './textures.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const nav = document.getElementById('nav');
+const waveFill = document.getElementById('waveFill');
+const traceFill = document.getElementById('traceFill');
+const flow = document.getElementById('flowTrack');
+const steps = [...document.querySelectorAll('.step')];
+const links = [...document.querySelectorAll('.links a')];
+const sections = links.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+
+const year = document.getElementById('year');
+if (year) year.textContent = new Date().getFullYear();
+
+const io = new IntersectionObserver((entries) => {
+  entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+}, { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
+document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+
+function onScroll() {
+  const y = window.scrollY, vh = window.innerHeight;
+  const max = document.documentElement.scrollHeight - vh;
+  if (waveFill) waveFill.style.width = (max > 0 ? (y / max) * 100 : 0) + '%';
+  if (nav) nav.classList.toggle('scrolled', y > 40);
+  if (flow && traceFill) {
+    const r = flow.getBoundingClientRect(), line = vh * 0.6;
+    traceFill.style.height = clamp((line - r.top) / r.height, 0, 1) * 100 + '%';
+    steps.forEach((s) => s.classList.toggle('lit', s.getBoundingClientRect().top + 16 < line));
+  }
+  let current = null;
+  sections.forEach((sec, i) => { if (sec.getBoundingClientRect().top < vh * 0.4) current = links[i]; });
+  links.forEach((a) => a.classList.toggle('active', a === current));
+}
+addEventListener('scroll', onScroll, { passive: true });
+
+/* ---- inertial smooth scrolling (mouse wheel + anchor links) ---- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
+let target = scrollY, current = scrollY, raf = 0, driving = false;
+function step() {
+  current += (target - current) * 0.085;
+  if (Math.abs(target - current) < 0.4) current = target;
+  driving = true; window.scrollTo(0, current); driving = false;
+  raf = current === target ? 0 : requestAnimationFrame(step);
+}
+function scrollToY(y) { target = clamp(y, 0, maxScroll()); current = scrollY; if (!raf) raf = requestAnimationFrame(step); }
+if (!reduce) {
+  addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.defaultPrevented) return;
+    e.preventDefault();
+    const d = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY;
+    if (!raf) current = scrollY;
+    target = clamp(target + d, 0, maxScroll());
+    if (!raf) raf = requestAnimationFrame(step);
+  }, { passive: false });
+  // keyboard / scrollbar / touch scrolling: stay in sync
+  addEventListener('scroll', () => { if (!driving && !raf) target = current = scrollY; }, { passive: true });
+}
+document.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', (e) => {
+  const id = a.getAttribute('href');
+  const el = id === '#top' ? document.body : document.querySelector(id);
+  if (!el) return;
+  e.preventDefault();
+  const y = id === '#top' ? 0 : el.getBoundingClientRect().top + scrollY - 70;
+  if (reduce) window.scrollTo(0, y); else scrollToY(y);
+}));
+addEventListener('resize', onScroll);
+onScroll();
+
+// die-shot thumbnails (texture generation is shared with the 3D scene)
+const thumbs = [...document.querySelectorAll('.thumb')];
+const draw = () => thumbs.forEach((cv) => drawDieThumb(cv, +cv.dataset.seed || 1, {
+  zoom: cv.dataset.zoom ? +cv.dataset.zoom : undefined,
+  bright: cv.classList.contains('die-bg') ? 0.8 : 1.25,
+  streak: cv.classList.contains('die-bg') ? 0.25 : 0.55,
+}));
+setTimeout(draw, 60);
+let to; addEventListener('resize', () => { clearTimeout(to); to = setTimeout(draw, 200); });
+
+// subtle 3D tilt on cards
+document.querySelectorAll('.proj, .cell').forEach((el) => {
+  el.addEventListener('pointermove', (e) => {
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+    el.style.setProperty('--rx', (-y * 6).toFixed(2) + 'deg');
+    el.style.setProperty('--ry', (x * 8).toFixed(2) + 'deg');
+    el.style.setProperty('--mx', ((x + 0.5) * 100).toFixed(1) + '%');
+    el.style.setProperty('--my', ((y + 0.5) * 100).toFixed(1) + '%');
+  });
+  el.addEventListener('pointerleave', () => { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); });
+});
