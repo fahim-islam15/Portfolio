@@ -482,3 +482,4 @@ button.proj-link:hover { background: rgba(120,190,255,.15); border-color: #a5c8f
 .tt-wipe.go { clip-path: circle(150vmax at var(--cx, 50%) var(--cy, 50%)); }
 @media (max-width: 860px) { .tt-feature { grid-template-columns: 1fr; } .tt-poster { max-width: 360px; margin: 0 auto; } }
 @media (prefers-reduced-motion: reduce) { .tt-badge i { animation: none; } .tt-wipe { transition: none; } }
+.tt-feature[hidden] { display: none; }
