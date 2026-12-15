@@ -2,7 +2,7 @@
    PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
    photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
    ===================================================================== */
-import { drawDieThumb } from './textures.js?v=43';
+import { drawDieThumb } from './textures.js?v=44';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nav = document.getElementById('nav');
@@ -110,6 +110,13 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGds(); });
 // Tiny Tapeout feature: poster tilt + blueprint wipe transition into the chip page
 const ttFeature = document.getElementById('ttFeature');
 if (ttFeature) {
+  const poster = ttFeature.querySelector('.tt-poster');
+  ttFeature.addEventListener('pointermove', (e) => {
+    const r = poster.getBoundingClientRect();
+    poster.style.setProperty('--rx', (-((e.clientY - r.top) / r.height - 0.5) * 12).toFixed(2) + 'deg');
+    poster.style.setProperty('--ry', (((e.clientX - r.left) / r.width - 0.5) * 16).toFixed(2) + 'deg');
+  });
+  ttFeature.addEventListener('pointerleave', () => { poster.style.removeProperty('--rx'); poster.style.removeProperty('--ry'); });
   ttFeature.addEventListener('click', (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     e.preventDefault();

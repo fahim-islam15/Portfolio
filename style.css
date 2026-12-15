@@ -458,7 +458,7 @@ button.proj-link:hover { background: rgba(120,190,255,.15); border-color: #a5c8f
   border: 1px solid rgba(150,195,255,.35); box-shadow: 0 40px 100px -40px rgba(60,140,255,.55), inset 0 1px 0 rgba(255,255,255,.08);
   transition: transform .35s cubic-bezier(.2,.7,.2,1), box-shadow .35s, border-color .35s; }
 .tt-feature:hover { border-color: rgba(255,140,60,.7); box-shadow: 0 50px 120px -40px rgba(255,130,50,.45), 0 0 0 1px rgba(255,140,60,.35); }
-.tt-poster { position: relative; border-radius: 10px; overflow: hidden; 
+.tt-poster { position: relative; border-radius: 10px; overflow: hidden; transform: perspective(1100px) rotateX(var(--rx, 4deg)) rotateY(var(--ry, -10deg)); transition: transform .45s cubic-bezier(.2,.7,.2,1); backface-visibility: hidden; 
   box-shadow: 0 30px 60px -20px rgba(0,0,0,.9), 0 0 0 1px rgba(150,195,255,.3); }
 .tt-poster img { display: block; width: 100%; height: auto; aspect-ratio: 1415 / 2000; object-fit: contain; }
 .tt-badge { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: #ffb27a;

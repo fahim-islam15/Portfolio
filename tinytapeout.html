@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=43">
+<link rel="stylesheet" href="style.css?v=44">
 <style>
   body { background: #0b1b33; }
   .bp { position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -25,7 +25,7 @@
   .hero-tt h1 .no { color: #ff7a1a; display: block; font-size: .7em; margin-top: 6px; }
   .hero-tt .lede { color: #b9c9e2; font-size: 17px; max-width: 56ch; margin: 18px 0 24px; }
   .poster-frame { position: relative; border-radius: 10px; overflow: hidden; cursor: zoom-in; box-shadow: 0 50px 100px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(150,195,255,.35);
-    animation: drawIn 1.2s cubic-bezier(.2,.7,.2,1) both; }
+    transform: perspective(1100px) rotateX(var(--rx, 3deg)) rotateY(var(--ry, -9deg)); transition: transform .45s cubic-bezier(.2,.7,.2,1), box-shadow .3s; backface-visibility: hidden; animation: drawIn 1.2s cubic-bezier(.2,.7,.2,1) both; }
   .poster-frame:hover { box-shadow: 0 50px 100px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(255,140,60,.7); }
   .poster-frame img { display: block; width: 100%; height: auto; aspect-ratio: 1415 / 2000; }
   @keyframes drawIn { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
@@ -82,7 +82,7 @@
   .btn-ghost { background: transparent; color: #e6eefb; border: 1px solid rgba(150,195,255,.45); box-shadow: none; }
   .btn-ghost:hover { border-color: #ffa25a; color: #ffa25a; }
   footer.tt-foot { padding: 40px 0 60px; font-family: var(--mono); font-size: 12.5px; color: #7f93b3; border-top: 1px dashed rgba(150,195,255,.25); }
-  @media (max-width: 860px) { .hero-tt, .grid2 { grid-template-columns: 1fr; } .poster-frame { max-width: 420px; margin: 0 auto; transform: none; }
+  @media (max-width: 860px) { .hero-tt, .grid2 { grid-template-columns: 1fr; } .poster-frame { max-width: 420px; margin: 0 auto; }
     .titleblock { grid-template-columns: 1fr; } .pins { grid-template-columns: 1fr; } }
   @media (prefers-reduced-motion: reduce) { .poster-frame, .tt-in { animation: none; } .tt-in { display: none; } .flow li { opacity: 1; transform: none; } }
 </style>
@@ -211,6 +211,11 @@
   document.querySelectorAll('#ops tbody tr').forEach((tr) => tr.addEventListener('click', () => { op.value = tr.dataset.op; run(); }));
   run();
   const lb = $('lightbox');
+  const pf = $('posterOpen');
+  pf.addEventListener('pointermove', (e) => { const r = pf.getBoundingClientRect();
+    pf.style.setProperty('--rx', (-((e.clientY - r.top) / r.height - 0.5) * 12).toFixed(2) + 'deg');
+    pf.style.setProperty('--ry', (((e.clientX - r.left) / r.width - 0.5) * 16).toFixed(2) + 'deg'); });
+  pf.addEventListener('pointerleave', () => { pf.style.removeProperty('--rx'); pf.style.removeProperty('--ry'); });
   $('posterOpen').addEventListener('click', () => { lb.hidden = false; });
   lb.addEventListener('click', () => { lb.hidden = true; });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') lb.hidden = true; });
