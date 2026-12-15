@@ -11,9 +11,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=20';
+} from './textures.js?v=21';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -46,6 +47,25 @@ const camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.42;
+
+/* ---- high-contrast studio reflections for chrome (dark room + softboxes) ---- */
+const studioEnv = (() => {
+  const es = new THREE.Scene();
+  es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ color: '#05070a', side: THREE.BackSide })));
+  const panel = (w, h, x, y, z, k, tint = '#ffffff') => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m);
+  };
+  panel(46, 8, 0, 30, -10, 10);          // long overhead strip
+  panel(30, 14, 0, 18, 30, 3.2, '#eef3ff');  // broad front fill
+  panel(14, 34, 34, 10, 20, 4);
+  panel(8, 30, -32, 8, 8, 6);            // tall side softbox
+  panel(8, 30, 30, 6, -14, 5, '#dfe8ff');
+  panel(26, 10, 10, 14, 34, 4, '#fff1e0');
+  panel(60, 4, 0, -6, -38, 1.6, '#9fb2d6');  // floor bounce
+  const tex = pmrem.fromScene(es, 0.02).texture;
+  return tex;
+})();
 
 // let the loader paint before the heavy texture work
 await new Promise((res) => setTimeout(res, 50));
@@ -451,8 +471,9 @@ function buildField(lite) {
   });
 
   const floor = new THREE.Mesh(box, stack.mat.si); floor.position.set(0, -1.6, 0); floor.scale.set(2 * HOLE, 0.8, 2 * HOLE); floor.receiveShadow = true; inner.add(floor);
-  const fieldCu = new THREE.MeshStandardMaterial({ color: '#a9653c', metalness: 1, roughness: 0.4 });
-  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c27a47', metalness: 1, roughness: 0.32 });
+  // chrome interconnect city (the lifted stack itself stays copper)
+  const fieldCu = new THREE.MeshStandardMaterial({ color: '#d7dbe1', metalness: 1, roughness: 0.16, envMap: studioEnv, envMapIntensity: 1.35 });
+  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c3c8d0', metalness: 1, roughness: 0.22, envMap: studioEnv, envMapIntensity: 1.25 });
   const m4 = [], v4 = [], m5 = [];
   const thin = (x, z) => r() < 1 - 0.55 * clamp((Math.hypot(x, z) - 120) / (EXT - 120), 0, 1);
   const seg4 = (x, z0, z1) => {
@@ -543,24 +564,6 @@ const glowTex = (() => {
 })();
 const glowSprite = (col) => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
 
-/* ---- high-contrast studio reflections for chrome (dark room + softboxes) ---- */
-const studioEnv = (() => {
-  const es = new THREE.Scene();
-  es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ color: '#05070a', side: THREE.BackSide })));
-  const panel = (w, h, x, y, z, k, tint = '#ffffff') => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k), side: THREE.DoubleSide }));
-    m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m);
-  };
-  panel(46, 8, 0, 30, -10, 10);          // long overhead strip
-  panel(30, 14, 0, 18, 30, 3.2, '#eef3ff');  // broad front fill
-  panel(14, 34, 34, 10, 20, 4);
-  panel(8, 30, -32, 8, 8, 6);            // tall side softbox
-  panel(8, 30, 30, 6, -14, 5, '#dfe8ff');
-  panel(26, 10, 10, 14, 34, 4, '#fff1e0');
-  panel(60, 4, 0, -6, -38, 1.6, '#9fb2d6');  // floor bounce
-  const tex = pmrem.fromScene(es, 0.02).texture;
-  return tex;
-})();
 
 /* ---- chrome e-beam column ---- */
 function buildColumn() {
@@ -792,6 +795,186 @@ scene.add(inside.root);
 const INK = new THREE.Color('#06080c'), HEATFOG = new THREE.Color('#2a0a06');
 let lastFlick = 0;
 
+/* ==================================================================
+   ASML-inspired opening: CPU in its socket → light through the lens
+   column onto a wafer → computational lithography (blurry → sharp).
+   Each lives in its own spot far from the wafer and is shown by mode.
+   ================================================================== */
+const CPU_AT = new THREE.Vector3(Wc.x, 0, Wc.y - 2600);
+const LITHO_AT = new THREE.Vector3(Wc.x - 2600, 0, Wc.y);
+const PAT_AT = new THREE.Vector3(Wc.x - 2600, 0, Wc.y + 2600);
+const STUDIO = new THREE.Color('#b9bdc4');
+
+/* ---- CPU on a motherboard ---- */
+function pcbTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const x = c.getContext('2d'), r = rng(31);
+  x.fillStyle = '#0b0e12'; x.fillRect(0, 0, 1024, 1024);
+  x.lineCap = 'round';
+  for (let i = 0; i < 520; i++) {                       // routed traces with 45° jogs
+    let px = r() * 1024, py = r() * 1024; const w = 1 + r() * 2.5;
+    x.strokeStyle = `rgba(${120 + r() * 60},${130 + r() * 50},${150 + r() * 40},${0.18 + r() * 0.25})`; x.lineWidth = w;
+    x.beginPath(); x.moveTo(px, py);
+    for (let k = 0; k < 4; k++) { const L = 20 + r() * 120; const d = Math.floor(r() * 8) * Math.PI / 4; px += Math.cos(d) * L; py += Math.sin(d) * L; x.lineTo(px, py); }
+    x.stroke();
+  }
+  x.fillStyle = 'rgba(205,170,90,.55)';
+  for (let i = 0; i < 900; i++) { x.beginPath(); x.arc(r() * 1024, r() * 1024, 1.5 + r() * 2, 0, Math.PI * 2); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
+  return t;
+}
+function buildCPU() {
+  const g = new THREE.Group(); g.position.copy(CPU_AT); g.visible = false;
+  const chrome = new THREE.MeshStandardMaterial({ color: '#e8ebef', metalness: 1, roughness: 0.12, envMap: studioEnv, envMapIntensity: 1.5 });
+  const satin = new THREE.MeshStandardMaterial({ color: '#b9bfc8', metalness: 1, roughness: 0.32, envMap: studioEnv, envMapIntensity: 1.3 });
+  const black = new THREE.MeshStandardMaterial({ color: '#121519', metalness: 0.45, roughness: 0.45, envMap: studioEnv, envMapIntensity: 0.8 });
+  const B = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
+  const Cy = (r, h, m, x, y, z, seg = 32) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m); o.position.set(x, y, z); g.add(o); return o; };
+  const pcb = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshStandardMaterial({ map: pcbTexture(), roughness: 0.55, metalness: 0.35, envMap: studioEnv, envMapIntensity: 0.6 }));
+  pcb.rotation.x = -Math.PI / 2; g.add(pcb);
+  // socket + retention frame + lever
+  B(72, 5, 72, black, 0, 2.5, 0);
+  [[0, -33, 72, 6], [0, 33, 72, 6], [-33, 0, 6, 60], [33, 0, 6, 60]].forEach(([x, z, w, d]) => B(w, 3, d, satin, x, 6.5, z));
+  Cy(1.4, 80, chrome, 42, 6.5, 0).rotation.x = Math.PI / 2;
+  Cy(1.4, 18, chrome, 42, 6.5, 40).rotation.z = Math.PI / 2;
+  // CPU package with exposed die
+  B(52, 1.6, 44, new THREE.MeshStandardMaterial({ color: '#16352a', roughness: 0.5, metalness: 0.3 }), 0, 6.3, 0);
+  const dieMat = new THREE.MeshStandardMaterial({ map: waferMat.uniforms.tDie.value, color: '#9fb2ff', metalness: 0.55, roughness: 0.22, envMap: studioEnv, envMapIntensity: 1.2 });
+  const die = new THREE.Mesh(new THREE.BoxGeometry(18, 0.8, 16), [black, black, dieMat, black, black, black]);
+  die.position.set(0, 7.5, 0); g.add(die);
+  const r = rng(77);
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2; B(1.6, 0.8, 0.9, new THREE.MeshStandardMaterial({ color: '#c8b38a', metalness: 0.6, roughness: 0.35 }), Math.cos(a) * 15, 7.4, Math.sin(a) * 13); }
+  // VRM chokes + polished capacitors around the socket
+  for (let i = 0; i < 8; i++) { B(11, 8, 11, black, -64 + i * 14, 4, -62); Cy(4.2, 11, chrome, -64 + i * 14, 5.5, -80); }
+  for (let i = 0; i < 6; i++) { B(11, 8, 11, black, -62, 4, -40 + i * 14); Cy(4.2, 11, chrome, -80, 5.5, -40 + i * 14); }
+  for (let i = 0; i < 4; i++) B(8, 9, 140, satin, 70 + i * 13, 4.5, 30);               // DIMM slots
+  for (let i = 0; i < 40; i++) Cy(1.5 + r() * 1.5, 3 + r() * 5, chrome, (r() - 0.5) * 300, 3, 70 + r() * 90, 20);
+  return { g, dieMat };
+}
+const cpu = buildCPU();
+scene.add(cpu.g);
+
+/* ---- lithography optics: light → lens → mask → lenses → wafer ---- */
+function maskTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const x = c.getContext('2d'), r = rng(12);
+  x.fillStyle = '#0d1016'; x.fillRect(0, 0, 512, 512);
+  x.fillStyle = 'rgba(220,228,240,.85)';
+  for (let j = 0; j < 40; j++) for (let i = 0; i < 6; i++) if (r() < 0.8) x.fillRect(30 + i * 78, 20 + j * 12, 30 + r() * 40, 5);
+  x.strokeStyle = 'rgba(230,236,245,.9)'; x.lineWidth = 6; x.strokeRect(12, 12, 488, 488);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function buildLitho() {
+  const root = new THREE.Group(); root.position.copy(LITHO_AT); root.visible = false;
+  const axis = new THREE.Group(); root.add(axis);
+  axis.rotation.set(-0.35, 0, -1.05);                                    // light comes in from upper right, lands lower left
+  const chrome = new THREE.MeshStandardMaterial({ color: '#e9ecf0', metalness: 1, roughness: 0.1, envMap: studioEnv, envMapIntensity: 1.6 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#15181e', metalness: 0.6, roughness: 0.35, envMap: studioEnv, envMapIntensity: 1 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#e6eeff', metalness: 0, roughness: 0.04, transmission: 1, thickness: 3, ior: 1.5, iridescence: 0.35, envMap: studioEnv, envMapIntensity: 1.2, transparent: true });
+  const lens = (R) => {
+    const l = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, R * 0.09, 24, 96), chrome); ring.rotation.x = Math.PI / 2; l.add(ring);
+    const ring2 = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.03, R * 1.03, R * 0.14, 96, 1, true), dark); l.add(ring2);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.95, R * 0.95, R * 0.12, 96), glass); l.add(disc);
+    return l;
+  };
+  const items = [];
+  const add = (obj, yC, yE) => { axis.add(obj); items.push({ obj, yC, yE }); };
+  // wafer at the bottom of the axis
+  const waferTop = new THREE.MeshPhysicalMaterial({ map: waferMat.uniforms.tDie.value, color: '#c8c2ff', metalness: 0.6, roughness: 0.18, iridescence: 0.9, iridescenceIOR: 1.6, envMap: studioEnv, envMapIntensity: 1.4 });
+  const wf = new THREE.Mesh(new THREE.CylinderGeometry(34, 34, 1.2, 96), [dark, waferTop, dark]); add(wf, 0, 0);
+  add(lens(26), 55, 70); add(lens(27), 66, 92); add(lens(28), 76, 114);
+  const mask = new THREE.Group();
+  const mf = new THREE.Mesh(new THREE.BoxGeometry(46, 2.5, 46), dark); mask.add(mf);
+  const mp = new THREE.Mesh(new THREE.PlaneGeometry(38, 38), new THREE.MeshStandardMaterial({ map: maskTexture(), metalness: 0.5, roughness: 0.2, envMap: studioEnv })); mp.rotation.x = -Math.PI / 2; mp.position.y = 1.3; mask.add(mp);
+  add(mask, 92, 165);
+  add(lens(31), 110, 235);
+  // light: a wide shaft above the optics, converging onto the wafer below them
+  const shaft = new THREE.Mesh(beamGeo, beamMaterial('#3f6dff')); shaft.renderOrder = 7; shaft.material.blending = THREE.NormalBlending; axis.add(shaft);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.06, 1, 48, 1, true).translate(0, 0.5, 0), beamMaterial('#4a78ff')); cone.renderOrder = 7; cone.material.blending = THREE.NormalBlending; axis.add(cone);
+  const spot = glowSprite('#b8c8ff'); spot.scale.set(22, 22, 1); axis.add(spot);
+  const labels = ['WAFER', 'LENS', 'MASK', 'LIGHT'].map((t) => { const s = textSprite(t); s.scale.set(16, 4, 1); axis.add(s); return s; });
+  return { root, axis, items, shaft, cone, spot, labels };
+}
+const litho = buildLitho();
+scene.add(litho.root);
+
+/* ---- computational lithography: simulation glow → blurry print → sharp print ---- */
+function patternCanvases() {
+  const draw = (x) => {
+    x.strokeStyle = '#fff'; x.lineWidth = 26; x.lineCap = 'round'; x.lineJoin = 'round';
+    const P = (pts) => { x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach((q) => x.lineTo(q[0], q[1])); x.stroke(); };
+    P([[150, 140], [360, 140], [360, 210]]);
+    P([[205, 140], [205, 300]]);
+    P([[250, 210], [430, 210]]);
+    P([[110, 300], [330, 300], [330, 360]]);
+    P([[70, 210], [130, 210]]);
+    P([[140, 380], [440, 380]]);
+    P([[400, 260], [400, 330]]);
+  };
+  const raw = document.createElement('canvas'); raw.width = raw.height = 512;
+  const rr = raw.getContext('2d'); rr.fillStyle = '#000'; rr.fillRect(0, 0, 512, 512); draw(rr);
+  const sharp = document.createElement('canvas'); sharp.width = sharp.height = 512;
+  const s = sharp.getContext('2d'); s.filter = 'blur(3.5px)'; s.drawImage(raw, 0, 0); s.filter = 'none';   // soft, rounded tops like a real print
+  const blur = document.createElement('canvas'); blur.width = blur.height = 512;
+  const b = blur.getContext('2d'); b.fillStyle = '#000'; b.fillRect(0, 0, 512, 512); b.filter = 'blur(22px)'; b.drawImage(raw, 0, 0); b.filter = 'none';
+  const tex = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+  return { sharp: tex(sharp), blur: tex(blur) };
+}
+function buildPattern() {
+  const root = new THREE.Group(); root.position.copy(PAT_AT); root.visible = false;
+  const PC = patternCanvases();
+  const seg = small ? 160 : 260;
+  const geo = new THREE.PlaneGeometry(160, 160, seg, seg).rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { tS: { value: PC.sharp }, tB: { value: PC.blur }, uSharp: { value: 0 }, uGray: { value: 0 }, uH: { value: 5.5 }, uTime: { value: 0 } },
+    vertexShader: /* glsl */`
+      uniform sampler2D tS, tB; uniform float uSharp, uH;
+      varying vec3 vN; varying float vH; varying float vB; varying vec2 vUv;
+      float hAt(vec2 uv){
+        float s = texture2D(tS, uv).r;
+        float b = min(1.0, texture2D(tB, uv).r * 1.55);
+        return mix(b * 0.75, s, smoothstep(0.0, 1.0, uSharp));
+      }
+      void main(){
+        vUv = uv;
+        float d = 1.0 / 512.0;
+        float h = hAt(uv);
+        float hx = hAt(uv + vec2(d, 0.0)) - hAt(uv - vec2(d, 0.0));
+        float hz = hAt(uv + vec2(0.0, d)) - hAt(uv - vec2(0.0, d));
+        vN = normalize(vec3(-hx * uH * 1.6, 2.0 * 160.0 / 512.0, hz * uH * 1.6));
+        vH = h; vB = texture2D(tB, uv).r;
+        vec3 p = position + vec3(0.0, h * uH, 0.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uGray, uTime;
+      varying vec3 vN; varying float vH; varying float vB; varying vec2 vUv;
+      void main(){
+        vec3 n = normalize(vN);
+        vec3 L = normalize(vec3(-0.45, 0.8, 0.35));
+        float diff = clamp(dot(n, L), 0.0, 1.0);
+        float sky = 0.5 + 0.5 * n.y;
+        float ao = 0.78 + 0.22 * smoothstep(0.0, 0.6, vH);
+        vec3 gray = vec3(0.70, 0.71, 0.73) * (0.45 * sky + 0.62 * diff) * ao;
+        float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x) * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
+        float b = vB * (0.85 + 0.15 * sin(uTime * 2.0 + vUv.x * 40.0));
+        vec3 sim = vec3(0.12, 0.45, 1.0) * pow(b, 1.4) * 2.2 + vec3(0.6, 0.9, 1.0) * pow(b, 6.0) * 1.5;
+        float grid = step(0.94, fract(vUv.x * 90.0)) + step(0.94, fract(vUv.y * 90.0));
+        sim += vec3(0.08, 0.22, 0.5) * grid * b;
+        gl_FragColor = vec4(mix(sim * edge, gray, uGray), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  root.add(new THREE.Mesh(geo, mat));
+  return { root, mat };
+}
+const pattern = buildPattern();
+scene.add(pattern.root);
+const _q1 = new THREE.Vector3(), _q2 = new THREE.Vector3();
+
 scene.add(field.root);
 
 /* ------------------------------------------------------------------
@@ -817,6 +1000,9 @@ scene.add(micro, micro.target);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 0.9);
+const bokeh = new BokehPass(scene, camera, { focus: 1, aperture: 0.0001, maxblur: 0.01 });
+bokeh.enabled = false;
+composer.addPass(bokeh);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -847,7 +1033,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'INSIDE THE CHIP'];
+const LVL = ['CPU · SOCKET', 'LITHOGRAPHY', 'WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'INSIDE THE CHIP'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
@@ -927,7 +1113,7 @@ function frame(now) {
   if (Math.abs(tp - sp) < 1e-6) sp = tp;
   if (hero.getBoundingClientRect().bottom <= 0) return;
   const pRaw = sp;
-  const p = Math.min(pRaw / 0.86, 1);          // stages 01–06 live in the first 86% of the scroll
+  const p = Math.min(Math.max((pRaw - 0.30) / 0.56, 0), 1);   // stages 01–06 run from 30% to 86% of the scroll
 
   pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
   const cam = cameraAt(p);
@@ -975,7 +1161,7 @@ function frame(now) {
   // wafer-map probe
   let probe = '—';
   waferMat.uniforms.uHoverOn.value = 0;
-  if (mouse.inside && dist > 40) {
+  if (mouse.inside && dist > 40 && pRaw >= 0.30) {
     ray.setFromCamera({ x: mouse.nx, y: -mouse.ny }, camera);
     if (ray.ray.intersectPlane(ground, hitP) && Math.hypot(hitP.x - Wc.x, hitP.z - Wc.y) < WAFER_R - 3) {
       const gx = Math.floor((hitP.x - Dc.x) / PITCH_MM + 0.5), gz = Math.floor((hitP.z - Dc.y) / PITCH_MM + 0.5);
@@ -1081,6 +1267,81 @@ function frame(now) {
     sem.redGlow.material.opacity = found * semK * 0.8;
   }
 
+  // ---- ASML-inspired opening: CPU → light through lenses → blurry→sharp, before stage 01 ----
+  const cpuMode = pRaw < 0.12, lensMode = pRaw >= 0.12 && pRaw < 0.22, patMode = pRaw >= 0.22 && pRaw < 0.30;
+  const preMode = cpuMode || lensMode || patMode;
+  const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
+  const fA = bump(0.105, 0.135), fB = bump(0.205, 0.235), fC = bump(0.285, 0.315);
+  cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode;
+  if (preMode) {
+    wafer.visible = edge.visible = tool.visible = column.visible = false;
+    heroBeam.visible = heroGlow.visible = false; multi.g.visible = false;
+    field.root.visible = stack.root.visible = sem.root.visible = inside.root.visible = false;
+    camera.clearViewOffset();
+    let flash = 0, cd = 100;
+    const look = _q1;
+    if (cpuMode) {
+      const q = sstep(0, 0.12, pRaw), e = q * q * (3 - 2 * q);
+      cd = lerp(230, 10, Math.pow(e, 1.35));
+      const dir = _q2.set(lerp(0.34, 0.04, e) - pmx * 0.05, 1, lerp(0.9, 0.14, e)).normalize();
+      dir.applyAxisAngle(yAxis, reduceMotion ? 0 : Math.sin(now * 0.00012) * 0.15 * (1 - e));
+      look.set(CPU_AT.x, 7.5, CPU_AT.z);
+      camera.position.copy(look).addScaledVector(dir, cd);
+      scene.fog.color.copy(INK);
+      flash = fA;
+    } else if (lensMode) {
+      const q = sstep(0.12, 0.22, pRaw), e = q * q * (3 - 2 * q);
+      const ex = sstep(0.05, 0.5, q);
+      litho.items.forEach((it) => it.obj.position.set(0, lerp(it.yC, it.yE, ex), 0));
+      const yL = litho.items[1].obj.position.y;
+      const on = sstep(0.3, 0.6, q) * (reduceMotion ? 1 : 0.92 + 0.08 * Math.sin(now * 0.01));
+      litho.shaft.position.set(0, yL, 0); litho.shaft.scale.set(23, 420 - yL, 23);
+      litho.cone.position.set(0, 0.6, 0); litho.cone.scale.set(23, yL - 0.6, 23);
+      litho.shaft.material.uniforms.uOpacity.value = on * 0.42;
+      litho.cone.material.uniforms.uOpacity.value = on * 0.5 * sstep(0.45, 0.7, q);
+      litho.spot.position.set(0, 1.2, 0); litho.spot.material.opacity = sstep(0.55, 0.75, q);
+      const ys = [0, litho.items[2].obj.position.y, litho.items[4].obj.position.y, 330];
+      litho.labels.forEach((s, i) => { s.position.set(48, ys[i], 0); s.material.opacity = sstep(0.5, 0.62, q); });
+      litho.axis.localToWorld(look.set(0, 115, 0));
+      cd = lerp(640, 520, e);
+      const dir = _q2.set(0.1, 0.22, 1).normalize().applyAxisAngle(yAxis, lerp(-0.35, 0.3, e) - pmx * 0.08);
+      camera.position.copy(look).addScaledVector(dir, cd);
+      scene.fog.color.copy(STUDIO);
+      flash = Math.max(fA, fB);
+    } else {
+      const q = sstep(0.22, 0.30, pRaw), e = q * q * (3 - 2 * q);
+      const gray = sstep(0.3, 0.48, q);
+      pattern.mat.uniforms.uGray.value = gray;
+      pattern.mat.uniforms.uSharp.value = sstep(0.5, 0.88, q);
+      pattern.mat.uniforms.uTime.value = now * 0.001;
+      look.set(PAT_AT.x, 4, PAT_AT.z - 4);
+      cd = lerp(250, 205, e);
+      const dir = _q2.set(0.14, 0.62, 1).normalize().applyAxisAngle(yAxis, lerp(-0.2, 0.18, e) - pmx * 0.06);
+      camera.position.copy(look).addScaledVector(dir, cd);
+      scene.fog.color.copy(INK).lerp(STUDIO, gray);
+      flash = Math.max(fB, fC);
+    }
+    camera.lookAt(look);
+    camera.near = cd * 0.02; camera.far = cd * 60 + 50; camera.updateProjectionMatrix();
+    if (flash > 0.001) scene.fog.color.lerp(INK, flash);
+    scene.background.copy(scene.fog.color);
+    scene.fog.near = lerp(cd * 2.2, cd * 0.05, flash); scene.fog.far = lerp(cd * 8, cd * 0.5, flash);
+    hemi.intensity = cpuMode ? 0.45 : 1.0;
+    hudDist = cd;
+  } else if (fC > 0.001) {
+    scene.fog.color.lerp(INK, fC); scene.background.copy(scene.fog.color);
+    scene.fog.near = lerp(scene.fog.near, dist * 0.05, fC); scene.fog.far = lerp(scene.fog.far, dist * 0.5, fC);
+    waferMat.uniforms.uFogN.value = scene.fog.near; waferMat.uniforms.uFogF.value = scene.fog.far;
+  }
+  // cinematic depth of field over the chrome interconnect city around the stack
+  const dofK = (preMode || inMode) ? 0 : sstep(0.735, 0.765, pRaw) * (1 - sstep(0.845, 0.862, pRaw));
+  bokeh.enabled = dofK > 0.01;
+  if (bokeh.enabled) {
+    bokeh.uniforms.focus.value = dist;
+    bokeh.uniforms.aperture.value = (0.006 / dist) * dofK;
+    bokeh.uniforms.maxblur.value = 0.011 * dofK;
+  }
+
   composer.render();
 
   caps.forEach((c) => {
@@ -1091,11 +1352,12 @@ function frame(now) {
     c.style.visibility = v < 0.01 ? 'hidden' : 'visible';
     c.style.pointerEvents = v > 0.6 ? 'auto' : 'none';
   });
-  if (hint) hint.style.opacity = (1 - sstep(0.01, 0.05, p)).toFixed(3);
+  if (hint) hint.style.opacity = (1 - sstep(0.004, 0.02, pRaw)).toFixed(3);
   let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
   if (inK > 0.5) lvl = 6;
+  lvl = pRaw < 0.12 ? 0 : pRaw < 0.30 ? 1 : lvl + 2;
   ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
-  if (legend) legend.classList.toggle('show', lvl >= 5);
+  if (legend) legend.classList.toggle('show', lvl >= 7);
   const fov = 2 * hudDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   setText(hud.level, LVL[lvl]);
   setText(hud.fov, fmtLen(fov));

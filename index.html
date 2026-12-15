@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 
@@ -43,7 +43,7 @@
       <div class="grain" aria-hidden="true"></div>
       <div class="loader" id="loader"><span class="spin"></span>Fabricating wafer…</div>
 
-      <div class="cap cap-intro" data-in="-1" data-out="0.0645">
+      <div class="cap cap-intro" data-in="-1" data-out="0.085">
         <div class="intro-inner">
           <p class="eyebrow">Digital IC · FPGA · Analog · sky130</p>
           <h1>Fahim Islam</h1>
@@ -52,44 +52,56 @@
         </div>
       </div>
 
-      <div class="cap cap-side" data-in="0.0774" data-out="0.1849">
-        <span class="lvl">01 / E-BEAM INSPECTION</span>
+      <div class="cap cap-side" data-in="0.13" data-out="0.205">
+        <span class="lvl">01 / LITHOGRAPHY</span>
+        <h2>Printing with light.</h2>
+        <p>Every chip starts as light. It shines through a patterned mask and a column of precision lenses, then lands on the wafer, printing features thousands of times thinner than a hair.</p>
+      </div>
+
+      <div class="cap cap-side" data-in="0.228" data-out="0.288">
+        <span class="lvl">02 / COMPUTATIONAL LITHOGRAPHY</span>
+        <h2>From blurry to sharp.</h2>
+        <p>Light blurs at this scale. Simulation predicts the blur, the mask is corrected to cancel it, and the printed pattern comes out crisp, exactly as designed.</p>
+      </div>
+
+      <div class="cap cap-side" data-in="0.3504" data-out="0.4204">
+        <span class="lvl">03 / E-BEAM INSPECTION</span>
         <h2>Every wafer gets inspected.</h2>
         <p>Inside the fab, an electron-beam column hovers millimetres above the wafer. The beam switches on and starts hunting for defects smaller than a virus.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.215" data-out="0.3354">
-        <span class="lvl">02 / MULTIBEAM</span>
+      <div class="cap cap-side" data-in="0.44" data-out="0.5184">
+        <span class="lvl">04 / MULTIBEAM</span>
         <h2>Many beams, one wafer.</h2>
         <p>Beams inspect dies in parallel. Each frame is a field being checked against the design, and red marks the one with a defect.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.3569" data-out="0.4343">
-        <span class="lvl">03 / DIE · FLOORPLAN</span>
+      <div class="cap cap-side" data-in="0.5324" data-out="0.5828">
+        <span class="lvl">05 / DIE · FLOORPLAN</span>
         <h2>Partition. Place. Power.</h2>
         <p>CPU cores, L2 SRAM, GPU, SerDes inductors and a DDR PHY, ringed by aluminium bond pads and a seal ring.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.4429" data-out="0.5031">
-        <span class="lvl">04 / BLOCK · CPU_CORE0</span>
+      <div class="cap cap-side" data-in="0.5884" data-out="0.6276">
+        <span class="lvl">06 / BLOCK · CPU_CORE0</span>
         <h2>Turning ASM charts into silicon.</h2>
         <p>Cache macros on the right; on the left, a sea of standard cells routed in copper.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.5547" data-out="0.6794">
-        <span class="lvl">05 / SEM SCAN</span>
+      <div class="cap cap-side" data-in="0.6612" data-out="0.7424">
+        <span class="lvl">07 / SEM SCAN</span>
         <h2>The beam finds the flaw.</h2>
         <p>At nanometre scale the focused beam traces the printed pattern line by line. A bridge between two lines lights up, and it's boxed in red as a defect.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.7611" data-out="0.865">
-        <span class="lvl">06 / FINFETs + INTERCONNECT</span>
+      <div class="cap cap-side" data-in="0.7956" data-out="0.865">
+        <span class="lvl">08 / FINFETs + INTERCONNECT</span>
         <h2>Down to the transistor.</h2>
         <p>Silicon fins, gate stacks, tungsten contacts and copper metal layers, lifted out of the chip. From RTL down to analog, this is the level I care about.</p>
       </div>
 
       <div class="cap cap-side cap-final" data-in="0.905" data-out="9">
-        <span class="lvl">07 / INSIDE THE CHIP</span>
+        <span class="lvl">09 / INSIDE THE CHIP</span>
         <h2>Tiny switches, flicking on and off.</h2>
         <p>Down among the transistors, current climbs the vias one step after another. Every flick pushes electricity through metal and turns some of it into heat. Designing for that is my job.</p>
         <a class="btn" href="#about">Explore my work ↓</a>
@@ -103,7 +115,7 @@
       </aside>
 
       <ol class="ladder" aria-hidden="true">
-        <li>wafer</li><li>beams</li><li>die</li><li>block</li><li>scan</li><li>gate</li><li>inside</li>
+        <li>cpu</li><li>litho</li><li>wafer</li><li>beams</li><li>die</li><li>block</li><li>scan</li><li>gate</li><li>inside</li>
       </ol>
 
       <div class="legend" id="legend" aria-hidden="true">
@@ -344,7 +356,7 @@
   }
 }
 </script>
-<script type="module" src="scene.js?v=20"></script>
-<script type="module" src="script.js?v=20"></script>
+<script type="module" src="scene.js?v=23"></script>
+<script type="module" src="script.js?v=23"></script>
 </body>
 </html>
