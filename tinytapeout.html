@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=42">
+<link rel="stylesheet" href="style.css?v=43">
 <style>
   body { background: #0b1b33; }
   .bp { position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -25,11 +25,9 @@
   .hero-tt h1 .no { color: #ff7a1a; display: block; font-size: .7em; margin-top: 6px; }
   .hero-tt .lede { color: #b9c9e2; font-size: 17px; max-width: 56ch; margin: 18px 0 24px; }
   .poster-frame { position: relative; border-radius: 10px; overflow: hidden; cursor: zoom-in; box-shadow: 0 50px 100px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(150,195,255,.35);
-    transform: perspective(1000px) rotateY(-8deg) rotateX(3deg); transition: transform .5s cubic-bezier(.2,.7,.2,1); animation: drawIn 1.2s cubic-bezier(.2,.7,.2,1) both; }
-  .poster-frame:hover { transform: perspective(1000px) rotateY(0) rotateX(0) scale(1.02); }
-  .poster-frame img { display: block; width: 100%; }
-  .poster-frame::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(255,150,70,.25) 50%, transparent 60%);
-    transform: translateY(-100%); animation: ttscan 4.5s linear infinite; mix-blend-mode: screen; pointer-events: none; }
+    animation: drawIn 1.2s cubic-bezier(.2,.7,.2,1) both; }
+  .poster-frame:hover { box-shadow: 0 50px 100px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(255,140,60,.7); }
+  .poster-frame img { display: block; width: 100%; height: auto; aspect-ratio: 1415 / 2000; }
   @keyframes drawIn { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chips span { font-family: var(--mono); font-size: 12px; padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(150,195,255,.3); color: #dbe7ff; background: rgba(20,50,90,.5); }
@@ -86,7 +84,7 @@
   footer.tt-foot { padding: 40px 0 60px; font-family: var(--mono); font-size: 12.5px; color: #7f93b3; border-top: 1px dashed rgba(150,195,255,.25); }
   @media (max-width: 860px) { .hero-tt, .grid2 { grid-template-columns: 1fr; } .poster-frame { max-width: 420px; margin: 0 auto; transform: none; }
     .titleblock { grid-template-columns: 1fr; } .pins { grid-template-columns: 1fr; } }
-  @media (prefers-reduced-motion: reduce) { .poster-frame, .poster-frame::after, .tt-in { animation: none; } .tt-in { display: none; } .flow li { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .poster-frame, .tt-in { animation: none; } .tt-in { display: none; } .flow li { opacity: 1; transform: none; } }
 </style>
 </head>
 <body>
