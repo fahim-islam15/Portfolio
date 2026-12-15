@@ -15,7 +15,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=33';
+} from './textures.js?v=35';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1170,7 +1170,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['PACKAGED CPU', 'SILICON WAFER', 'LITHOGRAPHY', 'PATTERNING', 'LAYER STACK', 'INSIDE THE CHIP'];
+const LVL = ['PACKAGED CPU', 'WAFER · E-BEAM TOOL', 'LITHOGRAPHY', 'PATTERNING', 'LAYER STACK', 'INSIDE THE CHIP'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
@@ -1251,7 +1251,7 @@ function frame(now) {
   if (hero.getBoundingClientRect().bottom <= 0) return;
   const pRaw = sp;
   // CPU 0–10% · die→wafer 10–20% · litho 20–32% · etching 32–46% · SEM 46–62% · stack 62–86% · inside 86–100%
-  const p = pRaw < 0.20 ? lerp(0, 0.09, clamp((pRaw - 0.10) / 0.10, 0, 1))
+  const p = pRaw < 0.22 ? lerp(0, 0.20, clamp((pRaw - 0.10) / 0.12, 0, 1))   // die → whole wafer → e-beam machine lands, beam on
           : lerp(0.83, 1, clamp((pRaw - 0.50) / 0.36, 0, 1));          // straight into the layer stack (SEM stage removed)
 
   pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
@@ -1300,7 +1300,7 @@ function frame(now) {
   // wafer-map probe
   let probe = '—';
   waferMat.uniforms.uHoverOn.value = 0;
-  if (mouse.inside && dist > 40 && pRaw >= 0.10 && pRaw < 0.20) {
+  if (mouse.inside && dist > 40 && pRaw >= 0.10 && pRaw < 0.22) {
     ray.setFromCamera({ x: mouse.nx, y: -mouse.ny }, camera);
     if (ray.ray.intersectPlane(ground, hitP) && Math.hypot(hitP.x - Wc.x, hitP.z - Wc.y) < WAFER_R - 3) {
       const gx = Math.floor((hitP.x - Dc.x) / PITCH_MM + 0.5), gz = Math.floor((hitP.z - Dc.y) / PITCH_MM + 0.5);
@@ -1411,11 +1411,12 @@ function frame(now) {
   }
 
   // ---- ASML-inspired opening: CPU → light through lenses → blurry→sharp, before stage 01 ----
-  const cpuMode = pRaw < 0.10, lensMode = pRaw >= 0.20 && pRaw < 0.32, patMode = pRaw >= 0.32 && pRaw < 0.50;
-  column.visible = heroBeam.visible = heroGlow.visible = multi.g.visible = graph.mesh.visible = false;   // removed stages
+  const cpuMode = pRaw < 0.10, lensMode = pRaw >= 0.22 && pRaw < 0.33, patMode = pRaw >= 0.33 && pRaw < 0.50;
+  multi.g.visible = graph.mesh.visible = false;   // removed stages
   const preMode = cpuMode || lensMode || patMode;
+  if (preMode || pRaw >= 0.22) column.visible = heroBeam.visible = heroGlow.visible = false;   // e-beam only over the wafer
   const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
-  const fA = bump(0.085, 0.115), fB = bump(0.185, 0.215), fC = bump(0.305, 0.335), fD = bump(0.49, 0.512);   // CPU→wafer, wafer→litho, litho→pattern, pattern→stack (short blend)
+  const fA = bump(0.085, 0.115), fB = bump(0.205, 0.235), fC = bump(0.315, 0.345), fD = bump(0.49, 0.512);   // CPU→wafer, wafer→litho, litho→pattern, pattern→stack (short blend)
   cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode;
   if (preMode) {
     wafer.visible = edge.visible = tool.visible = column.visible = false;
@@ -1435,7 +1436,7 @@ function frame(now) {
       scene.fog.color.copy(INK);
       flash = fA;
     } else if (lensMode) {
-      const q = sstep(0.20, 0.32, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.22, 0.33, pRaw), e = q * q * (3 - 2 * q);
       const ex = sstep(0.05, 0.5, q);
       litho.items.forEach((it) => it.obj.position.set(0, lerp(it.yC, it.yE, ex), 0));
       const yL = litho.items[1].obj.position.y;
@@ -1454,7 +1455,7 @@ function frame(now) {
       scene.fog.color.copy(STUDIO);
       flash = Math.max(fB, fC);
     } else {
-      const q = sstep(0.32, 0.50, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.33, 0.50, pRaw), e = q * q * (3 - 2 * q);
       const scan = lerp(-0.06, 1.06, sstep(0.08, 0.66, q));
       pattern.mat.uniforms.uScan.value = scan;
       pattern.mat.uniforms.uTime.value = now * 0.001;
@@ -1507,7 +1508,7 @@ function frame(now) {
   if (hint) hint.style.opacity = (1 - sstep(0.004, 0.02, pRaw)).toFixed(3);
   let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
   if (inK > 0.5) lvl = 6;
-  lvl = cpuMode ? 0 : inMode ? 5 : lensMode ? 2 : patMode ? 3 : pRaw < 0.20 ? 1 : 4;
+  lvl = cpuMode ? 0 : inMode ? 5 : lensMode ? 2 : patMode ? 3 : pRaw < 0.22 ? 1 : 4;
   ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
   if (legend) legend.classList.toggle('show', lvl === 4 || lvl === 5);
   const fov = 2 * hudDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
