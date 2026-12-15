@@ -13,9 +13,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=48';
+} from './textures.js?v=50';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -472,9 +473,9 @@ function buildField(lite) {
   });
 
   const floor = new THREE.Mesh(box, stack.mat.si); floor.position.set(0, -1.6, 0); floor.scale.set(2 * HOLE, 0.8, 2 * HOLE); floor.receiveShadow = true; inner.add(floor);
-  // chrome interconnect city (the lifted stack itself stays copper)
-  const fieldCu = new THREE.MeshStandardMaterial({ color: '#d7dbe1', metalness: 1, roughness: 0.16, envMap: studioEnv, envMapIntensity: 1.35 });
-  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#c3c8d0', metalness: 1, roughness: 0.22, envMap: studioEnv, envMapIntensity: 1.25 });
+  // copper interconnect city, matching the lifted copper stack
+  const fieldCu = new THREE.MeshStandardMaterial({ color: '#e39462', metalness: 1, roughness: 0.2, envMap: studioEnv, envMapIntensity: 1.35 });
+  const fieldCu2 = new THREE.MeshStandardMaterial({ color: '#cf8352', metalness: 1, roughness: 0.26, envMap: studioEnv, envMapIntensity: 1.25 });
   const m4 = [], v4 = [], m5 = [];
   const thin = (x, z) => r() < 1 - 0.55 * clamp((Math.hypot(x, z) - 120) / (EXT - 120), 0, 1);
   const seg4 = (x, z0, z1) => {
@@ -979,11 +980,99 @@ function buildCPU() {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
   g.add(new THREE.Mesh(mergeGeometries(wires.map((w) => w.clone())), wireGlowMat));
-  // VRM chokes + polished capacitors around the socket
-  for (let i = 0; i < 8; i++) { B(11, 8, 11, black, -64 + i * 14, 4, -62); Cy(4.2, 11, chrome, -64 + i * 14, 5.5, -80); }
-  for (let i = 0; i < 6; i++) { B(11, 8, 11, black, -62, 4, -40 + i * 14); Cy(4.2, 11, chrome, -80, 5.5, -40 + i * 14); }
-  for (let i = 0; i < 4; i++) B(8, 9, 140, satin, 70 + i * 13, 4.5, 30);               // DIMM slots
-  for (let i = 0; i < 40; i++) Cy(1.5 + r() * 1.5, 3 + r() * 5, chrome, (r() - 0.5) * 300, 3, 70 + r() * 90, 20);
+  // ---- VRM: ferrite chokes, power MOSFETs and solid polymer capacitors ----
+  const canvasTex = (w, h, draw) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
+  };
+  const grain = (x, w, h, seed, a) => { const rs = rng(seed); for (let i = 0; i < w * h / 12; i++) { x.fillStyle = `rgba(255,255,255,${rs() * a})`; x.fillRect(rs() * w, rs() * h, 1.4, 1.4); } };
+  const tin = new THREE.MeshStandardMaterial({ color: '#d7dadf', metalness: 1, roughness: 0.3, envMap: studioEnv, envMapIntensity: 1.2 });
+  const ferriteSide = new THREE.MeshStandardMaterial({ color: '#2b2d31', roughness: 0.68, metalness: 0.12, envMap: studioEnv, envMapIntensity: 0.55 });
+  const chokeLabel = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.1, envMap: studioEnv, envMapIntensity: 0.5, transparent: true,
+    map: canvasTex(256, 256, (x, w, h) => {
+      x.fillStyle = '#2f3136'; x.fillRect(0, 0, w, h); grain(x, w, h, 31, 0.06);
+      x.fillStyle = '#d2d5da'; x.textAlign = 'center'; x.font = 'bold 74px monospace'; x.fillText('R22', w / 2, h / 2 + 14);
+      x.font = '30px monospace'; x.fillText('2417  ●', w / 2, h / 2 + 66);
+    }) });
+  const chokeGeo = new RoundedBoxGeometry(11, 7.6, 11, 4, 1.3);
+  const choke = (cx, cz) => {
+    const body = new THREE.Mesh(chokeGeo, ferriteSide); body.position.set(cx, 4.4, cz); g.add(body);
+    const lab = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 8.4), chokeLabel); lab.rotation.x = -Math.PI / 2; lab.position.set(cx, 8.21, cz); g.add(lab);
+    B(3.2, 0.5, 2.2, tin, cx - 4, 0.25, cz + 5.4); B(3.2, 0.5, 2.2, tin, cx + 4, 0.25, cz + 5.4);
+    B(3.2, 0.5, 2.2, tin, cx - 4, 0.25, cz - 5.4); B(3.2, 0.5, 2.2, tin, cx + 4, 0.25, cz - 5.4);
+  };
+  const fetMat = new THREE.MeshStandardMaterial({ color: '#16181b', roughness: 0.55, metalness: 0.2, envMap: studioEnv, envMapIntensity: 0.6 });
+  const mosfet = (cx, cz, rot) => {
+    const f = new THREE.Group(); f.position.set(cx, 0, cz); f.rotation.y = rot; g.add(f);
+    const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); f.add(o); };
+    add(new THREE.BoxGeometry(5, 1.1, 5.6), fetMat, 0, 0.55, 0);
+    add(new THREE.BoxGeometry(4.2, 0.3, 1.4), tin, 0, 0.15, -3.3);                          // exposed drain tab
+    for (let k = 0; k < 4; k++) add(new THREE.BoxGeometry(0.6, 0.25, 1.2), tin, -1.8 + k * 1.2, 0.13, 3.3);
+  };
+  // solid polymer capacitor: lathed aluminium can (rolled top, crimp groove), scored vent, printed sleeve, rubber base
+  const CR = 4.2, CH = 11;
+  const capGeo = new THREE.LatheGeometry([
+    [0, 0.5], [CR * 0.96, 0.5], [CR, 0.8], [CR, 2.0], [CR * 0.93, 2.35], [CR, 2.7], [CR, CH - 0.7], [CR * 0.96, CH - 0.25], [CR * 0.86, CH], [0, CH],
+  ].map(([a, b]) => new THREE.Vector2(a, b)), 48);
+  const alu = new THREE.MeshStandardMaterial({ color: '#d4d8de', metalness: 1, roughness: 0.24, envMap: studioEnv, envMapIntensity: 1.35 });
+  const rubber = new THREE.MeshStandardMaterial({ color: '#101113', roughness: 0.85, metalness: 0 });
+  const ventMat = new THREE.MeshStandardMaterial({ color: '#7f858e', metalness: 1, roughness: 0.5, envMap: studioEnv });
+  const sleeveMat = new THREE.MeshStandardMaterial({ metalness: 0.6, roughness: 0.35, envMap: studioEnv, envMapIntensity: 1, side: THREE.DoubleSide,
+    map: (() => { const t = canvasTex(512, 64, (x, w, h) => {
+      x.fillStyle = '#3c2a6b'; x.fillRect(0, 0, w, h); x.fillStyle = '#e8e2ff'; x.font = 'bold 30px monospace';
+      for (let k = 0; k < 4; k++) x.fillText(k % 2 ? '6.3V' : '560', 20 + k * 128, 43);
+      x.fillStyle = '#c9b6ff'; x.fillRect(0, 0, w, 6); x.fillRect(0, h - 6, w, 6);
+    }); return t; })() });
+  const sleeveGeo = new THREE.CylinderGeometry(CR + 0.02, CR + 0.02, 3.8, 48, 1, true);
+  const ventGeo = mergeGeometries([new THREE.BoxGeometry(CR * 1.3, 0.06, 0.26), new THREE.BoxGeometry(0.26, 0.06, CR * 1.3)]);
+  const baseGeo = new THREE.CylinderGeometry(CR * 1.04, CR * 1.04, 0.5, 40);
+  const capacitor = (cx, cz, s = 1, hs = 1) => {
+    const c = new THREE.Group(); c.position.set(cx, 0, cz); c.scale.set(s, s * hs, s); g.add(c);
+    const add = (geo, m, y) => { const o = new THREE.Mesh(geo, m); o.position.y = y; c.add(o); return o; };
+    add(capGeo, alu, 0); add(baseGeo, rubber, 0.25); add(sleeveGeo, sleeveMat, 6.1); add(ventGeo, ventMat, CH + 0.02);
+  };
+  for (let i = 0; i < 8; i++) { choke(-64 + i * 14, -62); mosfet(-64 + i * 14, -48, 0); capacitor(-64 + i * 14, -80); }
+  for (let i = 0; i < 6; i++) { choke(-62, -40 + i * 14); mosfet(-48, -40 + i * 14, Math.PI / 2); capacitor(-80, -40 + i * 14); }
+  // ---- DIMM slots with latches, two of them populated with heat-spread DDR5 modules ----
+  const slotBlack = new THREE.MeshStandardMaterial({ color: '#17191d', roughness: 0.5, metalness: 0.05, envMap: studioEnv, envMapIntensity: 0.6 });
+  const slotGrey = new THREE.MeshStandardMaterial({ color: '#4a4f58', roughness: 0.48, metalness: 0.05, envMap: studioEnv, envMapIntensity: 0.6 });
+  const latchMat = new THREE.MeshStandardMaterial({ color: '#dfe2e7', roughness: 0.4, metalness: 0.05, envMap: studioEnv, envMapIntensity: 0.7 });
+  const grooveMat = new THREE.MeshStandardMaterial({ color: '#050607', roughness: 0.9 });
+  const spreader = new THREE.MeshStandardMaterial({ color: '#2c3038', metalness: 0.85, roughness: 0.32, envMap: studioEnv, envMapIntensity: 1.1,
+    map: canvasTex(1024, 160, (x, w, h) => {
+      x.fillStyle = '#2c3038'; x.fillRect(0, 0, w, h); grain(x, w, h, 71, 0.05);
+      for (let k = 0; k < 40; k++) { x.fillStyle = `rgba(255,255,255,${0.02 + (k % 3) * 0.01})`; x.fillRect(0, k * 4, w, 1); }   // brushed lines
+      x.fillStyle = '#e9edf3'; x.font = 'bold 54px sans-serif'; x.fillText('DDR5', 60, 100);
+      x.font = '28px monospace'; x.fillStyle = '#aeb6c2'; x.fillText('32GB  6000 MT/s', 260, 96);
+      x.fillStyle = '#8fb3ff'; x.fillRect(60, 118, 220, 4);
+    }) });
+  const edgeGold = new THREE.MeshStandardMaterial({ color: '#e7bf62', metalness: 1, roughness: 0.25, envMap: studioEnv, envMapIntensity: 1.3 });
+  const ramPcb = new THREE.MeshStandardMaterial({ color: '#163a2a', roughness: 0.5, metalness: 0.2 });
+  for (let i = 0; i < 4; i++) {
+    const sx = 70 + i * 13, sz = 30, L = 140, filled = i === 0 || i === 2;
+    B(7, 6, L, i % 2 ? slotGrey : slotBlack, sx, 3, sz);
+    B(1.6, 0.05, L - 14, grooveMat, sx, 6.03, sz);
+    B(1.6, 0.6, 1.2, i % 2 ? slotGrey : slotBlack, sx, 6.1, sz + 18);                     // key notch
+    [-1, 1].forEach((e) => {
+      const latch = B(5.2, 9, 3.4, latchMat, sx, 4.5, sz + e * (L / 2 + 1.2));
+      if (!filled) { latch.rotation.x = e * 0.32; latch.position.z += e * 1.2; }          // open clips on empty slots
+    });
+    if (filled) {
+      const H = 20, LM = 133, y0 = 6;
+      B(1.3, H, LM, ramPcb, sx, y0 + H / 2, sz);
+      B(1.32, 1.2, LM - 4, edgeGold, sx, y0 + 0.6, sz);
+      [-1, 1].forEach((sd) => {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, H - 2.5, LM - 1), [spreader, spreader, spreader, spreader, spreader, spreader]);
+        p.position.set(sx + sd * 0.95, y0 + H / 2 + 1.2, sz); g.add(p);
+      });
+      B(2.6, 1, LM - 1, satin, sx, y0 + H + 0.1, sz);                                       // top rail
+    }
+  }
+  // small polymer and SMD caps scattered on the board
+  for (let i = 0; i < 40; i++) {
+    const s = 0.32 + r() * 0.3;
+    capacitor((r() - 0.5) * 300, 70 + r() * 90, s, 0.6 + r() * 0.5);
+  }
   // live signal traces routed out from the socket, with pulses travelling along them
   const traceGeos = [], rT = rng(909);
   const ribbon = (pts, w) => {
