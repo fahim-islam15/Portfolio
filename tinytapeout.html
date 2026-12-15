@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>32-bit 8-Operation ALU · Tiny Tapeout SKY26D #992 — Fahim Islam</title>
+<meta name="description" content="A 32-bit 8-operation ALU taped out on Tiny Tapeout SKY26D (tile 992), SkyWater SKY130, co-designed by Juhaer Mahtab Siam and Fahim Islam.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=42">
+<style>
+  body { background: #0b1b33; }
+  .bp { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background-image: repeating-linear-gradient(0deg, rgba(140,190,255,.07) 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, rgba(140,190,255,.07) 0 1px, transparent 1px 28px),
+      repeating-linear-gradient(0deg, rgba(140,190,255,.12) 0 1px, transparent 1px 140px), repeating-linear-gradient(90deg, rgba(140,190,255,.12) 0 1px, transparent 1px 140px),
+      radial-gradient(ellipse at 70% 0%, #163a66, #0b1b33 60%); }
+  .wrap { width: min(1180px, 92vw); margin: 0 auto; }
+  .tt-nav { position: sticky; top: 0; z-index: 20; display: flex; justify-content: space-between; align-items: center; padding: 14px 4vw;
+    background: rgba(11,27,51,.75); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(150,195,255,.18); font-family: var(--mono); font-size: 13px; }
+  .tt-nav a { color: #cfe0ff; } .tt-nav a:hover { color: #ffa25a; }
+  .sheet { font-family: var(--mono); font-size: 12px; letter-spacing: .25em; color: #8fb3e6; text-transform: uppercase; }
+  .hero-tt { display: grid; grid-template-columns: minmax(260px, 440px) 1fr; gap: clamp(28px, 5vw, 64px); align-items: center; padding: clamp(40px, 7vw, 90px) 0 40px; }
+  .hero-tt h1 { font-size: clamp(40px, 6.4vw, 84px); line-height: .95; letter-spacing: -0.035em; margin: 14px 0 6px; }
+  .hero-tt h1 .no { color: #ff7a1a; display: block; font-size: .7em; margin-top: 6px; }
+  .hero-tt .lede { color: #b9c9e2; font-size: 17px; max-width: 56ch; margin: 18px 0 24px; }
+  .poster-frame { position: relative; border-radius: 10px; overflow: hidden; cursor: zoom-in; box-shadow: 0 50px 100px -30px rgba(0,0,0,.9), 0 0 0 1px rgba(150,195,255,.35);
+    transform: perspective(1000px) rotateY(-8deg) rotateX(3deg); transition: transform .5s cubic-bezier(.2,.7,.2,1); animation: drawIn 1.2s cubic-bezier(.2,.7,.2,1) both; }
+  .poster-frame:hover { transform: perspective(1000px) rotateY(0) rotateX(0) scale(1.02); }
+  .poster-frame img { display: block; width: 100%; }
+  .poster-frame::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(255,150,70,.25) 50%, transparent 60%);
+    transform: translateY(-100%); animation: ttscan 4.5s linear infinite; mix-blend-mode: screen; pointer-events: none; }
+  @keyframes drawIn { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips span { font-family: var(--mono); font-size: 12px; padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(150,195,255,.3); color: #dbe7ff; background: rgba(20,50,90,.5); }
+  .chips span.hot { border-color: rgba(255,140,60,.6); color: #ffb27a; background: rgba(255,120,40,.1); }
+  .btns { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+  .titleblock { display: grid; grid-template-columns: 2fr 1.2fr 1fr; border: 1px solid rgba(150,195,255,.45); margin: 30px 0 70px; }
+  .titleblock div { padding: 14px 18px; border-right: 1px solid rgba(150,195,255,.3); border-bottom: 1px solid rgba(150,195,255,.3); }
+  .titleblock dt { font-family: var(--mono); font-size: 10.5px; letter-spacing: .2em; color: #8fb3e6; text-transform: uppercase; }
+  .titleblock dd { font-family: var(--mono); font-size: 15px; color: #eef4ff; margin-top: 6px; overflow-wrap: anywhere; }
+  .titleblock dd.big { font-family: var(--sans); font-size: 20px; font-weight: 700; }
+  section.blk { padding: 40px 0 60px; border-top: 1px dashed rgba(150,195,255,.25); }
+  section.blk h2 { font-size: clamp(28px, 3.6vw, 44px); letter-spacing: -0.02em; margin: 10px 0 18px; }
+  section.blk p { color: #b9c9e2; max-width: 70ch; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  table.ops { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 14px; }
+  table.ops th, table.ops td { text-align: left; padding: 9px 12px; border-bottom: 1px solid rgba(150,195,255,.18); }
+  table.ops th { font-size: 10.5px; letter-spacing: .18em; color: #8fb3e6; text-transform: uppercase; font-weight: 500; }
+  table.ops tr.on td { background: rgba(255,122,26,.14); color: #ffd2ad; }
+  table.ops tr { cursor: pointer; transition: background .2s; } table.ops tbody tr:hover td { background: rgba(120,180,255,.08); }
+  .alu { border: 1px solid rgba(150,195,255,.4); border-radius: 14px; padding: 20px; background: rgba(8,20,40,.7); box-shadow: inset 0 0 60px rgba(60,130,255,.08); }
+  .alu label { display: block; font-family: var(--mono); font-size: 11px; letter-spacing: .18em; color: #8fb3e6; margin: 10px 0 5px; text-transform: uppercase; }
+  .alu input, .alu select { width: 100%; font-family: var(--mono); font-size: 17px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(150,195,255,.35);
+    background: #071426; color: #eef4ff; }
+  .alu input:focus, .alu select:focus { outline: 2px solid #ff7a1a; outline-offset: 1px; }
+  .res { margin-top: 18px; font-family: var(--mono); }
+  .res .hex { font-size: clamp(26px, 3.4vw, 36px); color: #ffa25a; text-shadow: 0 0 20px rgba(255,122,26,.5); letter-spacing: .04em; }
+  .bytes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .bytes div { border: 1px solid rgba(150,195,255,.3); border-radius: 8px; padding: 8px; text-align: center; font-size: 12px; color: #8fb3e6; opacity: .35; transition: opacity .25s, border-color .25s, background .25s; }
+  .bytes div b { display: block; font-size: 18px; color: #eef4ff; margin-top: 2px; }
+  .bytes div.lit { opacity: 1; border-color: #ff7a1a; background: rgba(255,122,26,.12); }
+  .bits { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; margin-top: 12px; }
+  .bits i { height: 12px; border-radius: 2px; background: rgba(150,195,255,.15); transition: background .3s; }
+  .bits i.one { background: #ff7a1a; box-shadow: 0 0 6px rgba(255,122,26,.7); }
+  .note { font-size: 12.5px; color: #7f93b3; margin-top: 10px; font-family: var(--mono); }
+  .pins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 10px; }
+  .pin { border: 1px solid rgba(150,195,255,.3); border-radius: 12px; padding: 16px; background: rgba(10,26,50,.6); }
+  .pin h3 { font-family: var(--mono); font-size: 15px; color: #ffa25a; }
+  .pin p { font-size: 14.5px; margin-top: 6px; }
+  .flow { display: flex; flex-wrap: wrap; gap: 0; margin-top: 18px; counter-reset: st; }
+  .flow li { list-style: none; flex: 1 1 150px; position: relative; padding: 16px 14px 16px 16px; border: 1px solid rgba(150,195,255,.3); margin: -1px 0 0 -1px; background: rgba(10,26,50,.55);
+    font-size: 14px; color: #cfe0ff; opacity: 0; transform: translateY(14px); transition: opacity .5s, transform .5s; }
+  .flow li.in { opacity: 1; transform: none; }
+  .flow li::before { counter-increment: st; content: '0' counter(st); display: block; font-family: var(--mono); font-size: 11px; color: #ff7a1a; letter-spacing: .15em; margin-bottom: 6px; }
+  .flow li b { display: block; color: #fff; font-size: 15px; margin-bottom: 3px; }
+  .lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(4,10,20,.92); display: grid; place-items: center; padding: 3vh; cursor: zoom-out; }
+  .lightbox[hidden] { display: none; }
+  .lightbox img { max-height: 94vh; max-width: 94vw; box-shadow: 0 40px 120px rgba(0,0,0,.8); }
+  .tt-in { position: fixed; inset: 0; z-index: 300; pointer-events: none; background: #0d2340;
+    background-image: repeating-linear-gradient(0deg, rgba(140,190,255,.09) 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, rgba(140,190,255,.09) 0 1px, transparent 1px 28px);
+    animation: unwipe .8s cubic-bezier(.7,0,.2,1) .05s both; }
+  @keyframes unwipe { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 100% 0); } }
+  .btn-ghost { background: transparent; color: #e6eefb; border: 1px solid rgba(150,195,255,.45); box-shadow: none; }
+  .btn-ghost:hover { border-color: #ffa25a; color: #ffa25a; }
+  footer.tt-foot { padding: 40px 0 60px; font-family: var(--mono); font-size: 12.5px; color: #7f93b3; border-top: 1px dashed rgba(150,195,255,.25); }
+  @media (max-width: 860px) { .hero-tt, .grid2 { grid-template-columns: 1fr; } .poster-frame { max-width: 420px; margin: 0 auto; transform: none; }
+    .titleblock { grid-template-columns: 1fr; } .pins { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .poster-frame, .poster-frame::after, .tt-in { animation: none; } .tt-in { display: none; } .flow li { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<div class="tt-in" aria-hidden="true"></div>
+<div class="bp" aria-hidden="true"></div>
+
+<nav class="tt-nav" aria-label="Page">
+  <a href="index.html#projects">← back to portfolio</a>
+  <span class="sheet">TTSKY26D · TILE 992</span>
+</nav>
+
+<main class="wrap">
+  <header class="hero-tt">
+    <figure class="poster-frame" id="posterOpen" title="Click to view full size">
+      <img src="media/tt-alu-poster.webp" alt="Blueprint poster: full die of Tiny Tapeout SKY26D with tile 992 marked, the 32-bit 8-operation ALU" width="1415" height="2000">
+    </figure>
+    <div>
+      <span class="sheet">Sheet 01 / 01 · Silicon drawing</span>
+      <h1>32-bit 8-Operation ALU<span class="no">#992</span></h1>
+      <div class="chips">
+        <span class="hot">● Taped out</span><span>Tiny Tapeout SKY26D</span><span>SkyWater SKY130 · 130 nm</span><span>Verilog</span><span>1×1 tile</span>
+      </div>
+      <p class="lede">A 32-bit arithmetic and logic unit that we took from RTL all the way to silicon. Eight operations run on a full 32-bit datapath, and operands move through Tiny Tapeout's 8-bit pins one byte at a time. The final layout passed the official precheck and gate-level simulation and is going onto a real shuttle.</p>
+      <div class="btns">
+        <a class="btn" href="https://github.com/siamEEE/tt-sky130-alu32bit" target="_blank" rel="noopener">Source on GitHub →</a>
+        <a class="btn btn-ghost" href="#try">Try the ALU ↓</a>
+      </div>
+    </div>
+  </header>
+
+  <dl class="titleblock">
+    <div><dt>Designed by</dt><dd class="big">Juhaer Mahtab Siam &amp; Fahim Islam</dd></div>
+    <div><dt>Shuttle</dt><dd>Tiny Tapeout SKY 26D</dd></div>
+    <div><dt>Process</dt><dd>SKY130 · 130 nm</dd></div>
+    <div><dt>Source</dt><dd>github.com/siamEEE/tt-sky130-alu32bit</dd></div>
+    <div><dt>Top module</dt><dd>tt_um_siameee_alu</dd></div>
+    <div><dt>Date</dt><dd>Dec 2026</dd></div>
+  </dl>
+
+  <section class="blk" id="try">
+    <span class="sheet">// 01 — operations</span>
+    <h2>Eight operations. Try them.</h2>
+    <div class="grid2">
+      <table class="ops" id="ops">
+        <thead><tr><th>Opcode</th><th>Op</th><th>Definition</th></tr></thead>
+        <tbody>
+          <tr data-op="0"><td>000</td><td>ADD</td><td>A + B</td></tr>
+          <tr data-op="1"><td>001</td><td>SUB</td><td>A − B</td></tr>
+          <tr data-op="2"><td>010</td><td>INC</td><td>A + 1</td></tr>
+          <tr data-op="3"><td>011</td><td>DEC</td><td>A − 1</td></tr>
+          <tr data-op="4"><td>100</td><td>AND</td><td>A &amp; B</td></tr>
+          <tr data-op="5"><td>101</td><td>OR</td><td>A | B</td></tr>
+          <tr data-op="6"><td>110</td><td>XOR</td><td>A ^ B</td></tr>
+          <tr data-op="7"><td>111</td><td>NOT</td><td>~A</td></tr>
+        </tbody>
+      </table>
+      <div class="alu" aria-live="polite">
+        <label for="inA">Operand A (hex)</label><input id="inA" value="12345678" maxlength="8" spellcheck="false" autocomplete="off">
+        <label for="inB">Operand B (hex)</label><input id="inB" value="01020304" maxlength="8" spellcheck="false" autocomplete="off">
+        <label for="op">Opcode</label>
+        <select id="op"><option value="0">000 · ADD</option><option value="1">001 · SUB</option><option value="2">010 · INC</option><option value="3">011 · DEC</option><option value="4">100 · AND</option><option value="5">101 · OR</option><option value="6">110 · XOR</option><option value="7">111 · NOT</option></select>
+        <div class="res">
+          <label>Result</label>
+          <div class="hex" id="out">0x1336597C</div>
+          <div class="bits" id="bits" aria-hidden="true"></div>
+          <div class="bytes" id="bytes"></div>
+          <p class="note">On the chip the result comes out of uo_out[7:0] one byte at a time (byte 0 first). Arithmetic wraps modulo 2³².</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="blk">
+    <span class="sheet">// 02 — architecture</span>
+    <h2>A 32-bit core behind an 8-bit door.</h2>
+    <p>The RTL is split into two modules on purpose. <code>alu_core.v</code> is only the combinational 32-bit ALU. <code>project.v</code> is the Tiny Tapeout wrapper: the operand registers, the opcode register, the output-byte selector and the byte multiplexer. That keeps the arithmetic independent of the bus protocol.</p>
+    <div class="pins">
+      <div class="pin"><h3>ui_in[7:0]</h3><p>Data byte in. A 32-bit operand is loaded as four addressed bytes.</p></div>
+      <div class="pin"><h3>uio_in[4:0]</h3><p>Control: bits [2:0] choose the command (load A, load B, load opcode, select result byte), bits [4:3] the byte position.</p></div>
+      <div class="pin"><h3>uo_out[7:0]</h3><p>The selected byte of the 32-bit result, picked by a 4-to-1 byte multiplexer.</p></div>
+    </div>
+  </section>
+
+  <section class="blk">
+    <span class="sheet">// 03 — rtl → silicon</span>
+    <h2>From Verilog to a real shuttle.</h2>
+    <ol class="flow" id="flow">
+      <li><b>RTL</b>Verilog ALU core + Tiny Tapeout wrapper</li>
+      <li><b>Verify</b>Cocotb + Icarus: directed edge cases and randomized tests on all 8 opcodes</li>
+      <li><b>Harden</b>LibreLane / OpenROAD on SKY130A, 50 MHz target, 1×1 tile, 69 flip-flops</li>
+      <li><b>Sign-off</b>Official Tiny Tapeout precheck and gate-level simulation passed</li>
+      <li><b>Tape-out</b>Tile #992 on the SKY26D shuttle</li>
+    </ol>
+  </section>
+</main>
+
+<div class="wrap"><footer class="tt-foot">Co-designed by Juhaer Mahtab Siam &amp; Fahim Islam · Apache-2.0 · <a href="index.html#projects">← back to portfolio</a></footer></div>
+
+<div class="lightbox" id="lightbox" hidden><img src="media/tt-alu-poster.webp" alt="Full-size poster of the 32-bit 8-operation ALU, tile 992"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const inA = $('inA'), inB = $('inB'), op = $('op'), out = $('out'), bits = $('bits'), bytesEl = $('bytes');
+  for (let i = 0; i < 32; i++) bits.appendChild(document.createElement('i'));
+  for (let i = 0; i < 4; i++) { const d = document.createElement('div'); d.innerHTML = 'byte ' + i + '<b>--</b>'; bytesEl.appendChild(d); }
+  const parse = (s) => { s = s.replace(/[^0-9a-f]/gi, '').slice(0, 8); return s ? parseInt(s, 16) >>> 0 : 0; };
+  const hex = (n, w) => (n >>> 0).toString(16).toUpperCase().padStart(w, '0');
+  let timers = [];
+  function run() {
+    const a = parse(inA.value), b = parse(inB.value), o = +op.value;
+    inB.disabled = o === 2 || o === 3 || o === 7;
+    const r = [a + b, a - b, a + 1, a - 1, a & b, a | b, a ^ b, ~a][o] >>> 0;
+    out.textContent = '0x' + hex(r, 8);
+    [...bits.children].forEach((el, i) => el.classList.toggle('one', ((r >>> (31 - i)) & 1) === 1));
+    document.querySelectorAll('#ops tbody tr').forEach((tr) => tr.classList.toggle('on', +tr.dataset.op === o));
+    timers.forEach(clearTimeout); timers = [];
+    [...bytesEl.children].forEach((d, i) => {
+      d.classList.remove('lit'); d.querySelector('b').textContent = '0x' + hex((r >>> (8 * i)) & 255, 2);
+      timers.push(setTimeout(() => d.classList.add('lit'), 120 + i * 180));
+    });
+  }
+  [inA, inB].forEach((el) => el.addEventListener('input', () => { el.value = el.value.replace(/[^0-9a-f]/gi, '').toUpperCase(); run(); }));
+  op.addEventListener('change', run);
+  document.querySelectorAll('#ops tbody tr').forEach((tr) => tr.addEventListener('click', () => { op.value = tr.dataset.op; run(); }));
+  run();
+  const lb = $('lightbox');
+  $('posterOpen').addEventListener('click', () => { lb.hidden = false; });
+  lb.addEventListener('click', () => { lb.hidden = true; });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') lb.hidden = true; });
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) {
+    [...e.target.children].forEach((li, i) => setTimeout(() => li.classList.add('in'), i * 140)); io.unobserve(e.target); } }), { threshold: 0.3 });
+  io.observe($('flow'));
+</script>
+</body>
+</html>

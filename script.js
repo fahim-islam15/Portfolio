@@ -106,3 +106,25 @@ const closeGds = () => { if (gdsModal) { gdsModal.hidden = true; gdsFrame.src = 
 document.getElementById('gdsClose')?.addEventListener('click', closeGds);
 gdsModal?.addEventListener('click', (e) => { if (e.target === gdsModal) closeGds(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGds(); });
+
+// Tiny Tapeout feature: poster tilt + blueprint wipe transition into the chip page
+const ttFeature = document.getElementById('ttFeature');
+if (ttFeature) {
+  const poster = ttFeature.querySelector('.tt-poster');
+  ttFeature.addEventListener('pointermove', (e) => {
+    const r = poster.getBoundingClientRect();
+    poster.style.setProperty('--rx', (-((e.clientY - r.top) / r.height - 0.5) * 10).toFixed(2) + 'deg');
+    poster.style.setProperty('--ry', (((e.clientX - r.left) / r.width - 0.5) * 12).toFixed(2) + 'deg');
+  });
+  ttFeature.addEventListener('pointerleave', () => { poster.style.setProperty('--rx', '0deg'); poster.style.setProperty('--ry', '0deg'); });
+  ttFeature.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    e.preventDefault();
+    const w = document.createElement('div'); w.className = 'tt-wipe';
+    w.style.setProperty('--cx', e.clientX + 'px'); w.style.setProperty('--cy', e.clientY + 'px');
+    document.body.appendChild(w);
+    requestAnimationFrame(() => requestAnimationFrame(() => w.classList.add('go')));
+    setTimeout(() => { location.href = ttFeature.href; }, 720);
+  });
+  addEventListener('pageshow', () => document.querySelectorAll('.tt-wipe').forEach((w) => w.remove()));
+}

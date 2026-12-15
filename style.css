@@ -449,3 +449,40 @@ button.proj-link:hover { background: rgba(120,190,255,.15); border-color: #a5c8f
 .gds-box iframe { flex: 1; width: 100%; border: 0; background: #000; }
 .gds-note { padding: 8px 14px; font-size: 11px; color: #7f8ba0; }
 @media (prefers-reduced-motion: reduce) { .thumb, .thumb-wrap::after, .gds-badge i { animation: none; } }
+
+/* ---------- Tiny Tapeout feature ---------- */
+.tt-feature { --rx: 0deg; --ry: 0deg; position: relative; display: grid; grid-template-columns: minmax(220px, 360px) 1fr; gap: clamp(22px, 4vw, 48px);
+  align-items: center; margin-top: 36px; padding: clamp(18px, 3vw, 30px); border-radius: 20px; color: inherit;
+  background: linear-gradient(160deg, rgba(20,44,80,.9), rgba(10,22,40,.95)),
+    repeating-linear-gradient(0deg, rgba(140,190,255,.06) 0 1px, transparent 1px 24px), repeating-linear-gradient(90deg, rgba(140,190,255,.06) 0 1px, transparent 1px 24px);
+  border: 1px solid rgba(150,195,255,.35); box-shadow: 0 40px 100px -40px rgba(60,140,255,.55), inset 0 1px 0 rgba(255,255,255,.08);
+  transition: transform .35s cubic-bezier(.2,.7,.2,1), box-shadow .35s, border-color .35s; }
+.tt-feature:hover { border-color: rgba(255,140,60,.7); box-shadow: 0 50px 120px -40px rgba(255,130,50,.45), 0 0 0 1px rgba(255,140,60,.35); transform: translateY(-4px); }
+.tt-poster { position: relative; border-radius: 10px; overflow: hidden; transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
+  box-shadow: 0 30px 60px -20px rgba(0,0,0,.9), 0 0 0 1px rgba(150,195,255,.3); transition: transform .2s; }
+.tt-poster img { display: block; width: 100%; height: auto; transition: transform 1.2s cubic-bezier(.2,.7,.2,1); }
+.tt-feature:hover .tt-poster img { transform: scale(1.06); }
+.tt-scan { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 40%, rgba(255,150,70,.22) 50%, transparent 60%);
+  transform: translateY(-100%); animation: ttscan 4.5s linear infinite; mix-blend-mode: screen; }
+@keyframes ttscan { to { transform: translateY(100%); } }
+.tt-badge { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: #ffb27a;
+  padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(255,140,60,.5); background: rgba(255,120,40,.1); }
+.tt-badge i { width: 8px; height: 8px; border-radius: 50%; background: #ff7a1a; box-shadow: 0 0 10px #ff7a1a; animation: rec 1.4s ease-in-out infinite; }
+.tt-info h3 { font-size: clamp(26px, 3.6vw, 40px); letter-spacing: -0.02em; line-height: 1.05; margin: 14px 0 10px; }
+.tt-info > p { color: #b5c3d8; font-size: 15.5px; }
+.tt-specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; margin: 18px 0; font-family: var(--mono); font-size: 12.5px; }
+.tt-specs div { border-top: 1px solid rgba(150,195,255,.2); padding-top: 6px; }
+.tt-specs dt { color: #7e93b3; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
+.tt-specs dd { color: #e6eefb; }
+.tt-cta { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 14px; color: #0d1726; background: linear-gradient(180deg, #ffa25a, #ff7a1a);
+  padding: 10px 18px; border-radius: 8px; box-shadow: 0 10px 30px -8px rgba(255,122,26,.7); }
+.tt-cta b { transition: transform .25s; } .tt-feature:hover .tt-cta b { transform: translateX(5px); }
+.tt-credit { margin-top: 12px; font-size: 13px !important; color: #7e93b3 !important; font-family: var(--mono); }
+/* page transition: blueprint wipe */
+.tt-wipe { position: fixed; inset: 0; z-index: 300; pointer-events: none;
+  background: #0d2340 repeating-linear-gradient(0deg, rgba(140,190,255,.09) 0 1px, transparent 1px 28px), #0d2340;
+  background-image: repeating-linear-gradient(0deg, rgba(140,190,255,.09) 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, rgba(140,190,255,.09) 0 1px, transparent 1px 28px);
+  clip-path: circle(0 at var(--cx, 50%) var(--cy, 50%)); transition: clip-path .75s cubic-bezier(.7,0,.2,1); }
+.tt-wipe.go { clip-path: circle(150vmax at var(--cx, 50%) var(--cy, 50%)); }
+@media (max-width: 860px) { .tt-feature { grid-template-columns: 1fr; } .tt-poster { max-width: 360px; margin: 0 auto; } }
+@media (prefers-reduced-motion: reduce) { .tt-scan, .tt-badge i { animation: none; } .tt-wipe { transition: none; } }
