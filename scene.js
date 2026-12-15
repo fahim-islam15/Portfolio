@@ -894,7 +894,7 @@ function pcbTexture() {
   x.lineCap = 'round';
   for (let i = 0; i < 520; i++) {                       // routed traces with 45° jogs
     let px = r() * 1024, py = r() * 1024; const w = 1 + r() * 2.5;
-    x.strokeStyle = `rgba(${120 + r() * 60},${130 + r() * 50},${150 + r() * 40},${0.18 + r() * 0.25})`; x.lineWidth = w;
+    x.strokeStyle = `rgba(${110 + r() * 50},${120 + r() * 40},${140 + r() * 30},${0.07 + r() * 0.1})`; x.lineWidth = w;
     x.beginPath(); x.moveTo(px, py);
     for (let k = 0; k < 4; k++) { const L = 20 + r() * 120; const d = Math.floor(r() * 8) * Math.PI / 4; px += Math.cos(d) * L; py += Math.sin(d) * L; x.lineTo(px, py); }
     x.stroke();
@@ -971,12 +971,76 @@ function buildCPU() {
   }
   const fingerMesh = new THREE.Mesh(mergeGeometries(fingers), gold); g.add(fingerMesh);
   const wireMesh = new THREE.Mesh(mergeGeometries(wires), gold); g.add(wireMesh);
+  // data pulses racing along the bond wires into the die (u runs from die pad to finger)
+  const wireGlowMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: 'varying float vU; void main(){ vU = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * 0.012, 1.0); }',
+    fragmentShader: 'uniform float uTime; varying float vU; void main(){ float t = fract(vU * 1.5 + uTime * 1.1); float p = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.05, 0.28, t)); gl_FragColor = vec4(vec3(1.0, 0.86, 0.5) * p * 1.6, p); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  g.add(new THREE.Mesh(mergeGeometries(wires.map((w) => w.clone())), wireGlowMat));
   // VRM chokes + polished capacitors around the socket
   for (let i = 0; i < 8; i++) { B(11, 8, 11, black, -64 + i * 14, 4, -62); Cy(4.2, 11, chrome, -64 + i * 14, 5.5, -80); }
   for (let i = 0; i < 6; i++) { B(11, 8, 11, black, -62, 4, -40 + i * 14); Cy(4.2, 11, chrome, -80, 5.5, -40 + i * 14); }
   for (let i = 0; i < 4; i++) B(8, 9, 140, satin, 70 + i * 13, 4.5, 30);               // DIMM slots
   for (let i = 0; i < 40; i++) Cy(1.5 + r() * 1.5, 3 + r() * 5, chrome, (r() - 0.5) * 300, 3, 70 + r() * 90, 20);
-  return { g, dieMat };
+  // live signal traces routed out from the socket, with pulses travelling along them
+  const traceGeos = [], rT = rng(909);
+  const ribbon = (pts, w) => {
+    const pos = [], along = [], idx = []; let L = 0; const lens = [0];
+    for (let i = 1; i < pts.length; i++) { L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); lens.push(L); }
+    pts.forEach((pt, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      let dx = b[0] - a[0], dz = b[1] - a[1]; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      pos.push(pt[0] - dz * w / 2, 0.06, pt[1] + dx * w / 2, pt[0] + dz * w / 2, 0.06, pt[1] - dx * w / 2);
+      along.push(lens[i], lens[i]);
+      if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); }
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aDist', new THREE.Float32BufferAttribute(along, 1));
+    const ph = rT(); geo.setAttribute('aPhase', new THREE.Float32BufferAttribute(new Array(along.length).fill(ph), 1));
+    geo.setIndex(idx); return geo;
+  };
+  for (let side = 0; side < 4; side++) for (let i = 0; i < 16; i++) {
+    const t = (i / 15 - 0.5) * 56;
+    const dir = [[0, -1], [0, 1], [-1, 0], [1, 0]][side];
+    let x = side < 2 ? t : dir[0] * 38, z = side < 2 ? dir[1] * 38 : t;
+    const pts = [[x, z]];
+    for (let k = 0; k < 4; k++) {
+      const L = 25 + rT() * 70;
+      const turn = k % 2 ? 0 : (rT() < 0.5 ? -1 : 1);
+      let dx = dir[0], dz = dir[1];
+      if (turn) { if (side < 2) dx = turn * 0.7071, dz *= 0.7071; else dz = turn * 0.7071, dx *= 0.7071; }
+      x += dx * L; z += dz * L; pts.push([x, z]);
+    }
+    traceGeos.push(ribbon(pts, 0.9 + rT() * 0.6));
+  }
+  const traceMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: 'attribute float aDist; attribute float aPhase; varying float vD; varying float vP; void main(){ vD = aDist; vP = aPhase; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uTime; varying float vD; varying float vP;
+      void main(){
+        float t = fract(vD / 70.0 - uTime * (0.35 + vP * 0.3) + vP);
+        float p = smoothstep(0.0, 0.015, t) * (1.0 - smoothstep(0.015, 0.16, t));
+        vec3 col = vec3(0.55, 0.40, 0.18) * 0.55 + vec3(0.35, 0.85, 1.0) * p * 2.6;
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide,
+  });
+  g.add(new THREE.Mesh(mergeGeometries(traceGeos), traceMat));
+  // status LEDs
+  const leds = [];
+  [[-95, 0, 92, '#39ff8a'], [-82, 0, 92, '#39ff8a'], [118, 0, -58, '#4fb6ff'], [118, 0, -48, '#ffb03a'], [-40, 0, -98, '#4fb6ff']].forEach(([lx, , lz, c]) => {
+    const led = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 1.6), new THREE.MeshBasicMaterial({ color: c }));
+    led.position.set(lx, 0.6, lz); g.add(led);
+    const halo = glowSprite(c); halo.scale.set(12, 12, 1); halo.position.set(lx, 1.2, lz); g.add(halo);
+    leds.push({ led, halo, ph: rT() * 6.28, sp: 1.5 + rT() * 4 });
+  });
+  dieMat.emissive = new THREE.Color('#6a8cff'); dieMat.emissiveMap = dieMat.map; dieMat.emissiveIntensity = 0.15;
+  return { g, dieMat, traceMat, wireGlowMat, leds };
 }
 const cpu = buildCPU();
 scene.add(cpu.g);
@@ -1432,6 +1496,11 @@ function frame(now) {
       const dir = _q2.set(lerp(0.34, 0.06, e) - pmx * 0.05, 1, lerp(0.9, 0.14, e)).normalize();
       dir.applyAxisAngle(yAxis, reduceMotion ? 0 : Math.sin(now * 0.00012) * 0.15 * (1 - e));
       look.set(CPU_AT.x, 7.9, CPU_AT.z);
+      // alive: signals race along traces and bond wires, the die breathes, LEDs blink
+      const tS = reduceMotion ? 0 : now * 0.001;
+      cpu.traceMat.uniforms.uTime.value = tS; cpu.wireGlowMat.uniforms.uTime.value = tS;
+      cpu.dieMat.emissiveIntensity = 0.14 + (reduceMotion ? 0 : 0.1 * (0.5 + 0.5 * Math.sin(now * 0.0025)));
+      cpu.leds.forEach((l) => { const on = reduceMotion ? 1 : (Math.sin(now * 0.001 * l.sp + l.ph) > -0.2 ? 1 : 0.15); l.led.material.opacity = 1; l.led.visible = on > 0.5; l.halo.material.opacity = on * 0.9; });
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(INK);
       flash = fA;
