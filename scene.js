@@ -15,7 +15,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=37';
+} from './textures.js?v=39';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
