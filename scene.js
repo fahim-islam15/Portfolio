@@ -14,7 +14,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=21';
+} from './textures.js?v=24';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1033,7 +1033,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['CPU · SOCKET', 'LITHOGRAPHY', 'WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'INSIDE THE CHIP'];
+const LVL = ['LITHOGRAPHY', 'OPC · BLURRY → SHARP', 'WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'PACKAGED CPU', 'INSIDE THE CHIP'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
@@ -1113,7 +1113,7 @@ function frame(now) {
   if (Math.abs(tp - sp) < 1e-6) sp = tp;
   if (hero.getBoundingClientRect().bottom <= 0) return;
   const pRaw = sp;
-  const p = Math.min(Math.max((pRaw - 0.30) / 0.56, 0), 1);   // stages 01–06 run from 30% to 86% of the scroll
+  const p = Math.min(Math.max((pRaw - 0.18) / 0.56, 0), 1);   // inspection → stack stages run from 18% to 74% of the scroll
 
   pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
   const cam = cameraAt(p);
@@ -1126,7 +1126,7 @@ function frame(now) {
 
   const aspect = W / H;
   const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
-  const dive = sstep(0.845, 0.888, sp);                       // fly into the stack before the cut
+  const dive = sstep(0.70, 0.745, sp);                        // fly into the stack before the cut to the packaged CPU
   const dist = cam.dist * fit * lerp(1, 0.32, dive * dive);
   camera.position.copy(cam.target).addScaledVector(dir, dist);
   camera.near = dist * 0.02; camera.far = dist * 60 + 4000;
@@ -1161,7 +1161,7 @@ function frame(now) {
   // wafer-map probe
   let probe = '—';
   waferMat.uniforms.uHoverOn.value = 0;
-  if (mouse.inside && dist > 40 && pRaw >= 0.30) {
+  if (mouse.inside && dist > 40 && pRaw >= 0.18 && pRaw < 0.74) {
     ray.setFromCamera({ x: mouse.nx, y: -mouse.ny }, camera);
     if (ray.ray.intersectPlane(ground, hitP) && Math.hypot(hitP.x - Wc.x, hitP.z - Wc.y) < WAFER_R - 3) {
       const gx = Math.floor((hitP.x - Dc.x) / PITCH_MM + 0.5), gz = Math.floor((hitP.z - Dc.y) / PITCH_MM + 0.5);
@@ -1268,10 +1268,10 @@ function frame(now) {
   }
 
   // ---- ASML-inspired opening: CPU → light through lenses → blurry→sharp, before stage 01 ----
-  const cpuMode = pRaw < 0.12, lensMode = pRaw >= 0.12 && pRaw < 0.22, patMode = pRaw >= 0.22 && pRaw < 0.30;
+  const lensMode = pRaw < 0.10, patMode = pRaw >= 0.10 && pRaw < 0.18, cpuMode = pRaw >= 0.74 && !inMode;
   const preMode = cpuMode || lensMode || patMode;
   const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
-  const fA = bump(0.105, 0.135), fB = bump(0.205, 0.235), fC = bump(0.285, 0.315);
+  const fA = bump(0.085, 0.115), fB = bump(0.165, 0.195), fC = bump(0.725, 0.755);   // litho→OPC, OPC→inspection, stack→CPU
   cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode;
   if (preMode) {
     wafer.visible = edge.visible = tool.visible = column.visible = false;
@@ -1281,16 +1281,16 @@ function frame(now) {
     let flash = 0, cd = 100;
     const look = _q1;
     if (cpuMode) {
-      const q = sstep(0, 0.12, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.745, 0.885, pRaw), e = q * q * (3 - 2 * q);
       cd = lerp(230, 10, Math.pow(e, 1.35));
       const dir = _q2.set(lerp(0.34, 0.04, e) - pmx * 0.05, 1, lerp(0.9, 0.14, e)).normalize();
       dir.applyAxisAngle(yAxis, reduceMotion ? 0 : Math.sin(now * 0.00012) * 0.15 * (1 - e));
       look.set(CPU_AT.x, 7.5, CPU_AT.z);
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(INK);
-      flash = fA;
+      flash = Math.max(fC, blackFlash);
     } else if (lensMode) {
-      const q = sstep(0.12, 0.22, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0, 0.10, pRaw), e = q * q * (3 - 2 * q);
       const ex = sstep(0.05, 0.5, q);
       litho.items.forEach((it) => it.obj.position.set(0, lerp(it.yC, it.yE, ex), 0));
       const yL = litho.items[1].obj.position.y;
@@ -1307,9 +1307,9 @@ function frame(now) {
       const dir = _q2.set(0.1, 0.22, 1).normalize().applyAxisAngle(yAxis, lerp(-0.35, 0.3, e) - pmx * 0.08);
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(STUDIO);
-      flash = Math.max(fA, fB);
+      flash = fA;
     } else {
-      const q = sstep(0.22, 0.30, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.10, 0.18, pRaw), e = q * q * (3 - 2 * q);
       const gray = sstep(0.3, 0.48, q);
       pattern.mat.uniforms.uGray.value = gray;
       pattern.mat.uniforms.uSharp.value = sstep(0.5, 0.88, q);
@@ -1319,7 +1319,7 @@ function frame(now) {
       const dir = _q2.set(0.14, 0.62, 1).normalize().applyAxisAngle(yAxis, lerp(-0.2, 0.18, e) - pmx * 0.06);
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(INK).lerp(STUDIO, gray);
-      flash = Math.max(fB, fC);
+      flash = Math.max(fA, fB);
     }
     camera.lookAt(look);
     camera.near = cd * 0.02; camera.far = cd * 60 + 50; camera.updateProjectionMatrix();
@@ -1328,13 +1328,14 @@ function frame(now) {
     scene.fog.near = lerp(cd * 2.2, cd * 0.05, flash); scene.fog.far = lerp(cd * 8, cd * 0.5, flash);
     hemi.intensity = cpuMode ? 0.45 : 1.0;
     hudDist = cd;
-  } else if (fC > 0.001) {
-    scene.fog.color.lerp(INK, fC); scene.background.copy(scene.fog.color);
-    scene.fog.near = lerp(scene.fog.near, dist * 0.05, fC); scene.fog.far = lerp(scene.fog.far, dist * 0.5, fC);
+  } else if (Math.max(fB, fC) > 0.001 && !inMode) {
+    const fm = Math.max(fB, fC);
+    scene.fog.color.lerp(INK, fm); scene.background.copy(scene.fog.color);
+    scene.fog.near = lerp(scene.fog.near, dist * 0.05, fm); scene.fog.far = lerp(scene.fog.far, dist * 0.5, fm);
     waferMat.uniforms.uFogN.value = scene.fog.near; waferMat.uniforms.uFogF.value = scene.fog.far;
   }
   // cinematic depth of field over the chrome interconnect city around the stack
-  const dofK = (preMode || inMode) ? 0 : sstep(0.735, 0.765, pRaw) * (1 - sstep(0.845, 0.862, pRaw));
+  const dofK = (preMode || inMode) ? 0 : sstep(0.615, 0.645, pRaw) * (1 - sstep(0.72, 0.74, pRaw));
   bokeh.enabled = dofK > 0.01;
   if (bokeh.enabled) {
     bokeh.uniforms.focus.value = dist;
@@ -1355,9 +1356,9 @@ function frame(now) {
   if (hint) hint.style.opacity = (1 - sstep(0.004, 0.02, pRaw)).toFixed(3);
   let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
   if (inK > 0.5) lvl = 6;
-  lvl = pRaw < 0.12 ? 0 : pRaw < 0.30 ? 1 : lvl + 2;
+  lvl = pRaw < 0.10 ? 0 : pRaw < 0.18 ? 1 : inMode ? 9 : cpuMode ? 8 : Math.min(lvl, 5) + 2;
   ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
-  if (legend) legend.classList.toggle('show', lvl >= 7);
+  if (legend) legend.classList.toggle('show', lvl === 7 || lvl === 9);
   const fov = 2 * hudDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   setText(hud.level, LVL[lvl]);
   setText(hud.fov, fmtLen(fov));
