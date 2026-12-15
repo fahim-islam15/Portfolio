@@ -15,7 +15,7 @@ import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=35';
+} from './textures.js?v=37';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1173,6 +1173,64 @@ function buildPattern() {
 }
 const pattern = buildPattern();
 scene.add(pattern.root);
+
+/* ---- computational lithography: glowing wireframe simulation of the pattern ---- */
+const SIM_AT = new THREE.Vector3(Wc.x + 2600, 0, Wc.y + 2600);
+function buildSim() {
+  const root = new THREE.Group(); root.position.copy(SIM_AT); root.visible = false;
+  const PC = patternCanvases();
+  const geo = new THREE.PlaneGeometry(160, 160, small ? 130 : 200, small ? 130 : 200).rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { tS: { value: PC.sharp }, tB: { value: PC.blur }, uRise: { value: 0 }, uOpt: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: /* glsl */`
+      uniform sampler2D tS, tB; uniform float uRise, uOpt;
+      varying vec2 vUv; varying float vH;
+      void main(){
+        vUv = uv;
+        float b = min(1.0, texture2D(tB, uv).r * 1.6);
+        float s = texture2D(tS, uv).r;
+        float h = mix(b, mix(b, s, 0.75), uOpt) * uRise;
+        vH = h;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position + vec3(0.0, h * 13.0, 0.0), 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      varying vec2 vUv; varying float vH;
+      void main(){
+        vec2 g = abs(fract(vUv * 120.0) - 0.5);
+        float grid = 1.0 - smoothstep(0.0, 0.07, min(g.x, g.y));
+        float edge = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x) * smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
+        float body = smoothstep(0.03, 0.6, vH);
+        vec3 col = vec3(0.03, 0.18, 0.7) * body * 1.05 + vec3(0.4, 0.78, 1.0) * grid * (0.07 + body * 0.95) + vec3(0.75, 0.92, 1.0) * pow(vH, 4.0) * 0.6;
+        float a = clamp(0.1 * grid + body * 0.7 + grid * body * 0.8, 0.0, 1.0) * edge;
+        gl_FragColor = vec4(col * a, a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  root.add(new THREE.Mesh(geo, mat));
+  // floating data points with faint drop lines, and the "+" measurement grid
+  const r = rng(4242), N = 150, pts = new Float32Array(N * 3), seg = new Float32Array(N * 6);
+  for (let i = 0; i < N; i++) {
+    const x = (r() - 0.5) * 120, z = (r() - 0.5) * 110, y = 14 + r() * 60;
+    pts.set([x, y, z], i * 3); seg.set([x, y, z, x, 0, z], i * 6);
+  }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+  const pm = new THREE.PointsMaterial({ map: glowTex, color: '#8fd0ff', size: 6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const points = new THREE.Points(pg, pm); root.add(points);
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(seg, 3));
+  const lm = new THREE.LineBasicMaterial({ color: '#3d8bff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  root.add(new THREE.LineSegments(lg, lm));
+  const cross = [];
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const x = i * 55, z = j * 55, y = 40; cross.push(x - 2, y, z, x + 2, y, z, x, y - 2, z, x, y + 2, z); }
+  const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cross, 3));
+  const cm = new THREE.LineBasicMaterial({ color: '#6f7f99', transparent: true, opacity: 0, depthWrite: false });
+  root.add(new THREE.LineSegments(cg, cm));
+  return { root, mat, points, pm, lm, cm };
+}
+const simStage = buildSim();
+scene.add(simStage.root);
+const simUI = document.getElementById('simUI');
+const simBtns = simUI ? [...simUI.querySelectorAll('.sim-right li')] : [];
 const _q1 = new THREE.Vector3(), _q2 = new THREE.Vector3();
 
 scene.add(field.root);
@@ -1234,7 +1292,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['PACKAGED CPU', 'WAFER · E-BEAM TOOL', 'LITHOGRAPHY', 'PATTERNING', 'LAYER STACK', 'INSIDE THE CHIP'];
+const LVL = ['PACKAGED CPU', 'WAFER · E-BEAM TOOL', 'LITHOGRAPHY', 'COMPUTATIONAL LITHO', 'PATTERNING', 'LAYER STACK', 'INSIDE THE CHIP'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
@@ -1316,7 +1374,7 @@ function frame(now) {
   const pRaw = sp;
   // CPU 0–10% · die→wafer 10–20% · litho 20–32% · etching 32–46% · SEM 46–62% · stack 62–86% · inside 86–100%
   const p = pRaw < 0.22 ? lerp(0, 0.20, clamp((pRaw - 0.10) / 0.12, 0, 1))   // die → whole wafer → e-beam machine lands, beam on
-          : lerp(0.83, 1, clamp((pRaw - 0.50) / 0.36, 0, 1));          // straight into the layer stack (SEM stage removed)
+          : lerp(0.83, 1, clamp((pRaw - 0.52) / 0.34, 0, 1));          // straight into the layer stack (SEM stage removed)
 
   pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
   const cam = cameraAt(p);
@@ -1475,13 +1533,14 @@ function frame(now) {
   }
 
   // ---- ASML-inspired opening: CPU → light through lenses → blurry→sharp, before stage 01 ----
-  const cpuMode = pRaw < 0.10, lensMode = pRaw >= 0.22 && pRaw < 0.33, patMode = pRaw >= 0.33 && pRaw < 0.50;
+  const cpuMode = pRaw < 0.10, lensMode = pRaw >= 0.22 && pRaw < 0.31, simMode = pRaw >= 0.31 && pRaw < 0.40, patMode = pRaw >= 0.40 && pRaw < 0.52;
   multi.g.visible = graph.mesh.visible = false;   // removed stages
-  const preMode = cpuMode || lensMode || patMode;
+  const preMode = cpuMode || lensMode || simMode || patMode;
   if (preMode || pRaw >= 0.22) column.visible = heroBeam.visible = heroGlow.visible = false;   // e-beam only over the wafer
   const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
-  const fA = bump(0.085, 0.115), fB = bump(0.205, 0.235), fC = bump(0.315, 0.345), fD = bump(0.49, 0.512);   // CPU→wafer, wafer→litho, litho→pattern, pattern→stack (short blend)
-  cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode;
+  const fA = bump(0.085, 0.115), fB = bump(0.205, 0.235), fC = bump(0.295, 0.325), fE = bump(0.385, 0.415), fD = bump(0.51, 0.532);   // CPU→wafer, wafer→litho, litho→sim, sim→pattern, pattern→stack
+  cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode; simStage.root.visible = simMode;
+  if (simUI) simUI.style.opacity = simMode ? (sstep(0.315, 0.335, pRaw) * (1 - sstep(0.385, 0.40, pRaw))).toFixed(3) : '0';
   if (preMode) {
     wafer.visible = edge.visible = tool.visible = column.visible = false;
     heroBeam.visible = heroGlow.visible = false; multi.g.visible = false;
@@ -1505,7 +1564,7 @@ function frame(now) {
       scene.fog.color.copy(INK);
       flash = fA;
     } else if (lensMode) {
-      const q = sstep(0.22, 0.33, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.22, 0.31, pRaw), e = q * q * (3 - 2 * q);
       const ex = sstep(0.05, 0.5, q);
       litho.items.forEach((it) => it.obj.position.set(0, lerp(it.yC, it.yE, ex), 0));
       const yL = litho.items[1].obj.position.y;
@@ -1523,8 +1582,23 @@ function frame(now) {
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(STUDIO);
       flash = Math.max(fB, fC);
+    } else if (simMode) {
+      // simulate before printing: the pattern rises as a glowing wireframe; optimise source → mask → wavefront
+      const q = sstep(0.31, 0.40, pRaw), e = q * q * (3 - 2 * q);
+      simStage.mat.uniforms.uRise.value = sstep(0.05, 0.35, q);
+      simStage.mat.uniforms.uOpt.value = sstep(0.4, 0.95, q);
+      simStage.mat.uniforms.uTime.value = now * 0.001;
+      simStage.pm.opacity = sstep(0.2, 0.4, q); simStage.lm.opacity = 0.18 * sstep(0.2, 0.4, q); simStage.cm.opacity = 0.7 * sstep(0.05, 0.2, q);
+      simStage.points.position.y = (reduceMotion ? 0 : Math.sin(now * 0.0008) * 1.5) + q * 6;
+      simBtns.forEach((b, i) => b.classList.toggle('on', q > 0.42 + i * 0.17));
+      look.set(SIM_AT.x, 6, SIM_AT.z - 6);
+      cd = lerp(345, 300, e);
+      const dir = _q2.set(0.0, 0.8, 1).normalize().applyAxisAngle(yAxis, lerp(-0.12, 0.12, e) - pmx * 0.06);
+      camera.position.copy(look).addScaledVector(dir, cd);
+      scene.fog.color.set('#020409');
+      flash = Math.max(fC, fE);
     } else {
-      const q = sstep(0.33, 0.50, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.40, 0.52, pRaw), e = q * q * (3 - 2 * q);
       const scan = lerp(-0.06, 1.06, sstep(0.08, 0.66, q));
       pattern.mat.uniforms.uScan.value = scan;
       pattern.mat.uniforms.uTime.value = now * 0.001;
@@ -1540,7 +1614,7 @@ function frame(now) {
       const dir = _q2.set(lerp(0.14, 0.55, tilt), lerp(0.62, 0.85, tilt), lerp(1, 0.8, tilt)).normalize().applyAxisAngle(yAxis, lerp(-0.2, 0.1, sstep(0, 0.7, q)) - pmx * 0.06);
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(INK).lerp(STUDIO, gray);
-      flash = Math.max(fC, fD);
+      flash = Math.max(fE, fD);
     }
     camera.lookAt(look);
     camera.near = cd * 0.02; camera.far = cd * 60 + 50; camera.updateProjectionMatrix();
@@ -1556,7 +1630,7 @@ function frame(now) {
     waferMat.uniforms.uFogN.value = scene.fog.near; waferMat.uniforms.uFogF.value = scene.fog.far;
   }
   // cinematic depth of field over the chrome interconnect city around the stack
-  const dofK = (preMode || inMode) ? 0 : sstep(0.53, 0.56, pRaw) * (1 - sstep(0.845, 0.862, pRaw));
+  const dofK = (preMode || inMode) ? 0 : sstep(0.55, 0.58, pRaw) * (1 - sstep(0.845, 0.862, pRaw));
   bokeh.enabled = dofK > 0.01;
   if (bokeh.enabled) {
     bokeh.uniforms.focus.value = dist;
@@ -1577,9 +1651,9 @@ function frame(now) {
   if (hint) hint.style.opacity = (1 - sstep(0.004, 0.02, pRaw)).toFixed(3);
   let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
   if (inK > 0.5) lvl = 6;
-  lvl = cpuMode ? 0 : inMode ? 5 : lensMode ? 2 : patMode ? 3 : pRaw < 0.22 ? 1 : 4;
+  lvl = cpuMode ? 0 : inMode ? 6 : lensMode ? 2 : simMode ? 3 : patMode ? 4 : pRaw < 0.22 ? 1 : 5;
   ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
-  if (legend) legend.classList.toggle('show', lvl === 4 || lvl === 5);
+  if (legend) legend.classList.toggle('show', lvl === 5 || lvl === 6);
   const fov = 2 * hudDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   setText(hud.level, LVL[lvl]);
   setText(hud.fov, fmtLen(fov));

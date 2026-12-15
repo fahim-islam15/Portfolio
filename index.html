@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=38">
 </head>
 <body>
 
@@ -58,29 +58,40 @@
         <p>That die was cut from a round silicon wafer like this one. In the fab, an electron-beam machine comes down over every wafer and inspects it, hunting for defects smaller than a virus.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.24" data-out="0.31">
+      <div class="cap cap-side" data-in="0.235" data-out="0.292">
         <span class="lvl">02 / LITHOGRAPHY</span>
         <h2>Printing with light.</h2>
         <p>Light shines through a patterned mask and a column of precision lenses, exposing the circuit pattern onto the wafer, with features thousands of times thinner than a hair.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.355" data-out="0.475">
-        <span class="lvl">03 / PATTERNING</span>
+      <div class="cap cap-side" data-in="0.33" data-out="0.385">
+        <span class="lvl">03 / COMPUTATIONAL LITHOGRAPHY</span>
+        <h2>Simulate before you print.</h2>
+        <p>Software models the light, the focus, the dose and every lens imperfection, then optimizes the source, the mask and the wavefront until the printed pattern will come out right.</p>
+      </div>
+
+      <div class="cap cap-side" data-in="0.425" data-out="0.50">
+        <span class="lvl">04 / PATTERNING</span>
         <h2>A line of light shapes the circuit.</h2>
         <p>A straight line of light sweeps across the silicon. Wherever it passes, the pattern rises out of the surface, glowing blue as it forms, then settling into crisp lines that are filled with copper for the next layer.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.56" data-out="0.855">
-        <span class="lvl">04 / LAYER STACK</span>
+      <div class="cap cap-side" data-in="0.565" data-out="0.855">
+        <span class="lvl">05 / LAYER STACK</span>
         <h2>Layer upon layer.</h2>
         <p>Repeated many times over, print, etch and inspect build silicon fins, gate stacks, tungsten contacts and copper metal layers. From RTL down to analog, this is the level I care about.</p>
       </div>
 
       <div class="cap cap-side cap-final" data-in="0.905" data-out="9">
-        <span class="lvl">05 / INSIDE THE CHIP</span>
+        <span class="lvl">06 / INSIDE THE CHIP</span>
         <h2>Tiny switches, flicking on and off.</h2>
         <p>Power on. Down among the transistors, current climbs the vias one step after another. Every flick pushes electricity through metal and turns some of it into heat. Designing for that is my job.</p>
         <a class="btn" href="#about">Explore my work ↓</a>
+      </div>
+
+      <div class="sim-ui" id="simUI" aria-hidden="true">
+        <ul class="sim-left"><li>TARGET</li><li>FOCUS BUDGET</li><li>DOSE BUDGET</li><li>MASK BUDGET</li><li>ABERRATIONS</li></ul>
+        <ul class="sim-right"><li>OPTIMIZE SOURCE</li><li>OPTIMIZE MASK</li><li>OPTIMIZE WAVEFRONT</li></ul>
       </div>
 
       <aside class="hud" aria-hidden="true">
@@ -91,7 +102,7 @@
       </aside>
 
       <ol class="ladder" aria-hidden="true">
-        <li>cpu</li><li>wafer</li><li>litho</li><li>pattern</li><li>layers</li><li>inside</li>
+        <li>cpu</li><li>wafer</li><li>litho</li><li>sim</li><li>pattern</li><li>layers</li><li>inside</li>
       </ol>
 
       <div class="legend" id="legend" aria-hidden="true">
@@ -332,7 +343,7 @@
   }
 }
 </script>
-<script type="module" src="scene.js?v=36"></script>
-<script type="module" src="script.js?v=36"></script>
+<script type="module" src="scene.js?v=38"></script>
+<script type="module" src="script.js?v=38"></script>
 </body>
 </html>
