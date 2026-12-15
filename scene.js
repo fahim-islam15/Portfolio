@@ -12,6 +12,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
 } from './textures.js?v=25';
@@ -919,12 +920,57 @@ function buildCPU() {
   Cy(1.4, 80, chrome, 42, 6.5, 0).rotation.x = Math.PI / 2;
   Cy(1.4, 18, chrome, 42, 6.5, 40).rotation.z = Math.PI / 2;
   // CPU package with exposed die
-  B(52, 1.6, 44, new THREE.MeshStandardMaterial({ color: '#16352a', roughness: 0.5, metalness: 0.3 }), 0, 6.3, 0);
+  // package substrate: solder mask with gold traces fanning out from the bond fingers
+  const subTex = (() => {
+    const c = document.createElement('canvas'); c.width = 1040; c.height = 880;
+    const x = c.getContext('2d'), rs = rng(55), k = 20;                   // 20 px per mm, substrate 52 × 44 mm
+    x.fillStyle = '#123027'; x.fillRect(0, 0, 1040, 880);
+    const cx = 520, cy = 440;
+    x.strokeStyle = 'rgba(214,176,92,.85)'; x.lineCap = 'round';
+    for (let side = 0; side < 4; side++) for (let i = 0; i < 22; i++) {
+      const t = (i / 21 - 0.5);
+      let sx, sy, ex, ey;
+      if (side < 2) { sx = cx + t * 20 * k; sy = cy + (side ? 1 : -1) * 12.2 * k; ex = cx + t * 46 * k + (rs() - 0.5) * 30; ey = side ? 880 - 8 : 8; }
+      else { sy = cy + t * 18 * k; sx = cx + (side === 3 ? 1 : -1) * 13.2 * k; ey = cy + t * 38 * k + (rs() - 0.5) * 30; ex = side === 3 ? 1040 - 8 : 8; }
+      x.lineWidth = 3 + rs() * 2;
+      x.beginPath(); x.moveTo(sx, sy);
+      const mx = side < 2 ? sx : (sx + ex) / 2, my = side < 2 ? (sy + ey) / 2 : sy;
+      x.lineTo(mx, my); x.lineTo(ex, ey); x.stroke();
+      x.fillStyle = 'rgba(230,195,110,.9)'; x.beginPath(); x.arc(ex, ey, 5, 0, Math.PI * 2); x.fill();
+    }
+    x.fillStyle = 'rgba(205,175,100,.6)';
+    for (let i = 0; i < 260; i++) { x.beginPath(); x.arc(rs() * 1040, rs() * 880, 2.5, 0, Math.PI * 2); x.fill(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; return t;
+  })();
+  const subTop = new THREE.MeshStandardMaterial({ map: subTex, roughness: 0.42, metalness: 0.25, envMap: studioEnv, envMapIntensity: 0.6 });
+  const subSide = new THREE.MeshStandardMaterial({ color: '#0f241d', roughness: 0.5, metalness: 0.2 });
+  const sub = new THREE.Mesh(new THREE.BoxGeometry(52, 1.6, 44), [subSide, subSide, subTop, subSide, subSide, subSide]);
+  sub.position.set(0, 6.3, 0); g.add(sub);
   const dieMat = new THREE.MeshStandardMaterial({ map: waferMat.uniforms.tDie.value, color: '#9fb2ff', metalness: 0.55, roughness: 0.22, envMap: studioEnv, envMapIntensity: 1.2 });
   const die = new THREE.Mesh(new THREE.BoxGeometry(18, 0.8, 16), [black, black, dieMat, black, black, black]);
   die.position.set(0, 7.5, 0); g.add(die);
   const r = rng(77);
-  for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2; B(1.6, 0.8, 0.9, new THREE.MeshStandardMaterial({ color: '#c8b38a', metalness: 0.6, roughness: 0.35 }), Math.cos(a) * 15, 7.4, Math.sin(a) * 13); }
+  // wire bonds: gold wires arc from the die's edge pads down to gold bond fingers on the substrate
+  const gold = new THREE.MeshStandardMaterial({ color: '#f0c45a', metalness: 1, roughness: 0.22, envMap: studioEnv, envMapIntensity: 1.4 });
+  const fingers = [], wires = [];
+  const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const Y_DIE = 7.9, Y_SUB = 7.1;
+  for (let side = 0; side < 4; side++) {
+    const n = side < 2 ? 22 : 20;
+    for (let i = 0; i < n; i++) {
+      const t = (i / (n - 1) - 0.5);
+      let pad, fin, finSize;
+      if (side < 2) { const sz = side ? 1 : -1; pad = v3(t * 16.4, Y_DIE + 0.02, sz * 7.4); fin = v3(t * 20, Y_SUB + 0.04, sz * 12.2); finSize = [0.42, 0.08, 1.7]; }
+      else { const sx = side === 3 ? 1 : -1; pad = v3(sx * 8.4, Y_DIE + 0.02, t * 14.4); fin = v3(sx * 13.2, Y_SUB + 0.04, t * 18); finSize = [1.7, 0.08, 0.42]; }
+      const f = new THREE.BoxGeometry(...finSize); f.translate(fin.x, fin.y, fin.z); fingers.push(f);
+      const pb = new THREE.BoxGeometry(0.5, 0.06, 0.5); pb.translate(pad.x, pad.y, pad.z); fingers.push(pb);   // aluminium-capped bond pad
+      const mid = pad.clone().lerp(fin, 0.35); mid.y = Y_DIE + 1.5;
+      const curve = new THREE.CatmullRomCurve3([pad, v3(pad.x, Y_DIE + 1.1, pad.z), mid, fin.clone().add(v3(0, 0.35, 0)), fin]);
+      wires.push(new THREE.TubeGeometry(curve, 24, 0.045, 5, false));
+    }
+  }
+  const fingerMesh = new THREE.Mesh(mergeGeometries(fingers), gold); g.add(fingerMesh);
+  const wireMesh = new THREE.Mesh(mergeGeometries(wires), gold); g.add(wireMesh);
   // VRM chokes + polished capacitors around the socket
   for (let i = 0; i < 8; i++) { B(11, 8, 11, black, -64 + i * 14, 4, -62); Cy(4.2, 11, chrome, -64 + i * 14, 5.5, -80); }
   for (let i = 0; i < 6; i++) { B(11, 8, 11, black, -62, 4, -40 + i * 14); Cy(4.2, 11, chrome, -80, 5.5, -40 + i * 14); }
@@ -934,15 +980,6 @@ function buildCPU() {
 }
 const cpu = buildCPU();
 scene.add(cpu.g);
-// a scaled copy of the e-beam column that glides down from above and lands over the CPU die
-const miniCol = buildColumn();
-const MINI = 0.13, MINI_LAND = 8.4 + 0.6 - 20 * MINI;        // drum bottom just above the die top
-miniCol.scale.setScalar(MINI);
-miniCol.position.set(CPU_AT.x, 300, CPU_AT.z);
-miniCol.visible = false;
-scene.add(miniCol);
-const miniGlow = glowSprite('#d6c8ff'); miniGlow.scale.set(9, 9, 1); miniGlow.position.set(CPU_AT.x, 8.6, CPU_AT.z); miniGlow.visible = false;
-scene.add(miniGlow);
 
 /* ---- lithography optics: light → lens → mask → lenses → wafer ---- */
 function maskTexture() {
@@ -1112,8 +1149,9 @@ resize();
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const nrm = (x, y, z) => V3(x, y, z).normalize();
 const KF = [
-  { p: 0.02, t: V3(Wc.x, 70, Wc.y), d: nrm(0.55, 0.62, 0.85), dist: 620 },
-  { p: 0.16, t: V3(Wc.x, 16, Wc.y + 20), d: nrm(0.3, 0.1, 1), dist: 250 },
+  { p: 0.0, t: V3(Dc.x, 0, Dc.y), d: nrm(0.06, 1, 0.14), dist: 30 },          // the same die, now on its wafer
+  { p: 0.09, t: V3(Wc.x, 40, Wc.y), d: nrm(0.5, 0.7, 0.85), dist: 640 },        // pull back: the whole wafer
+  { p: 0.18, t: V3(Wc.x, 16, Wc.y + 20), d: nrm(0.3, 0.1, 1), dist: 250 },       // e-beam column landed, beam on
   { p: 0.32, t: V3((Wc.x + Dc.x) / 2, 0, (Wc.y + Dc.y) / 2), d: nrm(0.15, 0.5, 1), dist: 340 },
   { p: 0.44, t: V3(Dc.x, 0, Dc.y), d: nrm(0.3, 1, 0.55), dist: 36 },
   { p: 0.55, t: V3(Bc.x, 0, Bc.y), d: nrm(0.36, 1, 0.62), dist: 13.5 },
@@ -1208,7 +1246,7 @@ function frame(now) {
   pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
   const cam = cameraAt(p);
   const dir = cam.dir.clone();
-  const heroK = 1 - sstep(0.02, 0.14, p);
+  const heroK = sstep(0.05, 0.09, p) * (1 - sstep(0.1, 0.16, p));
   const endK = sstep(0.8, 0.95, p);
   const orbit = reduceMotion ? 0 : 0.22 * Math.sin(now * 0.00011) * heroK + 0.3 * Math.sin(now * 0.00014) * endK;
   dir.applyAxisAngle(yAxis, orbit - pmx * (0.16 * heroK + 0.05 + 0.15 * endK));
@@ -1325,10 +1363,10 @@ function frame(now) {
   }
 
   // ---- e-beam column, hero beam, multibeam, SEM scan ----
-  const lift = sstep(0.2, 0.31, p) * 1300;
+  const lift = (1 - sstep(0.07, 0.15, p)) * 900 + sstep(0.2, 0.31, p) * 1300;   // descends onto the wafer, later lifts away
   column.position.y = lift;
   column.visible = lift < 1250;
-  const hb = sstep(0.1, 0.15, p) * (1 - sstep(0.27, 0.31, p));
+  const hb = sstep(0.15, 0.19, p) * (1 - sstep(0.27, 0.31, p));
   heroBeam.material.uniforms.uOpacity.value = hb * (0.85 + 0.15 * Math.sin(now * 0.02));
   heroBeam.scale.y = 20 + lift; heroBeam.visible = hb > 0.001;
   heroGlow.material.opacity = hb; heroGlow.visible = hb > 0.001;
@@ -1367,7 +1405,6 @@ function frame(now) {
   const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
   const fA = bump(0.085, 0.115), fB = bump(0.265, 0.295), fC = bump(0.365, 0.395), fD = bump(0.445, 0.475);   // CPU→wafer, graph→litho, litho→OPC, OPC→die
   cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode;
-  if (!cpuMode) { miniCol.visible = false; miniGlow.visible = false; }
   if (preMode) {
     wafer.visible = edge.visible = tool.visible = column.visible = false;
     heroBeam.visible = heroGlow.visible = false; multi.g.visible = false;
@@ -1376,18 +1413,12 @@ function frame(now) {
     let flash = 0, cd = 100;
     const look = _q1;
     if (cpuMode) {
-      const q = sstep(0, 0.10, pRaw);
-      // 1) push in to a close-up of the die, 2) the e-beam machine glides down from above and lands on it
-      const zin = sstep(0, 0.45, q), land = sstep(0.42, 0.86, q);
-      const zi = zin * zin * (3 - 2 * zin), ld = land * land * (3 - 2 * land);
-      cd = lerp(230, 58, Math.pow(zi, 1.2)) + ld * 26;
-      const dir = _q2.set(lerp(0.34, 0.3, zi) - pmx * 0.05, lerp(1, 0.6, zi), lerp(0.9, 1, zi)).normalize();
-      dir.applyAxisAngle(yAxis, reduceMotion ? 0 : Math.sin(now * 0.00012) * 0.15 * (1 - zi));
-      look.set(CPU_AT.x, lerp(7.5, 16, ld), CPU_AT.z);
-      miniCol.visible = land > 0.001;
-      miniCol.position.y = lerp(300, MINI_LAND, ld);
-      const lit = sstep(0.86, 0.95, q);
-      miniGlow.visible = lit > 0.001; miniGlow.material.opacity = lit * (reduceMotion ? 1 : 0.85 + 0.15 * Math.sin(now * 0.02));
+      // push in from the motherboard to a top-down close-up of the die (it then dissolves to the same die on its wafer)
+      const q = sstep(0, 0.10, pRaw), e = q * q * (3 - 2 * q);
+      cd = lerp(230, 28, Math.pow(e, 1.2));
+      const dir = _q2.set(lerp(0.34, 0.06, e) - pmx * 0.05, 1, lerp(0.9, 0.14, e)).normalize();
+      dir.applyAxisAngle(yAxis, reduceMotion ? 0 : Math.sin(now * 0.00012) * 0.15 * (1 - e));
+      look.set(CPU_AT.x, 7.9, CPU_AT.z);
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(INK);
       flash = fA;
