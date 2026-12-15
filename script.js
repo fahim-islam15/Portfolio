@@ -2,7 +2,7 @@
    PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
    photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
    ===================================================================== */
-import { drawDieThumb } from './textures.js?v=24';
+import { drawDieThumb } from './textures.js?v=25';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nav = document.getElementById('nav');

@@ -14,7 +14,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=24';
+} from './textures.js?v=25';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -640,12 +640,69 @@ function buildMultibeam() {
     fill.scale.set(s, 1, s); fill.position.set(x, frame.position.y - 1.05, z); g.add(fill);
     let b = null;
     if (beam) { b = new THREE.Mesh(beamGeo, beamMaterial(red ? '#ff4a5c' : '#f1e8ff')); b.scale.set(red ? 0.75 : 0.55, 520, red ? 0.75 : 0.55); b.position.set(x, frame.position.y, z); g.add(b); }
-    items.push({ x, z, frame, fill, beam: b, red, t0: red ? 0.62 : r() * 0.7 });
+    items.push({ x, z, frame, fill, beam: b, red, t0: red ? 0.62 : r() * 0.7, baseY: frame.position.y });
   }
   return { g, items };
 }
 const multi = buildMultibeam();
 scene.add(multi.g);
+
+/* ---- 3D heat-map graph that the inspection beams "draw" in the air above the wafer ---- */
+function buildGraph() {
+  const W = 230, D = 150;
+  const geo = new THREE.PlaneGeometry(W, D, 140, 92).rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uRise: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: /* glsl */`
+      uniform float uRise, uTime;
+      varying float vH; varying vec2 vUv; varying vec3 vN;
+      float g(vec2 p, vec2 c, float s, float a){ vec2 d = p - c; return a * exp(-dot(d, d) / (s * s)); }
+      float field(vec2 uv){
+        float h = g(uv, vec2(0.30, 0.42), 0.17, 1.0) + g(uv, vec2(0.66, 0.58), 0.21, 0.8) + g(uv, vec2(0.52, 0.22), 0.12, -0.35)
+                + g(uv, vec2(0.82, 0.30), 0.10, 0.55) + 0.12 * sin(uv.x * 11.0 + uTime * 0.6) * sin(uv.y * 9.0 - uTime * 0.4);
+        return h;
+      }
+      void main(){
+        vUv = uv;
+        float h = field(uv);
+        float e = 0.004;
+        float hx = field(uv + vec2(e, 0.0)) - field(uv - vec2(e, 0.0));
+        float hz = field(uv + vec2(0.0, e)) - field(uv - vec2(0.0, e));
+        vN = normalize(vec3(-hx * 26.0, 2.0 * e * 230.0, hz * 26.0));
+        vH = h;
+        vec3 p = position + vec3(0.0, h * 26.0 * uRise, 0.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uRise;
+      varying float vH; varying vec2 vUv; varying vec3 vN;
+      vec3 cmap(float t){            // blue → cyan → green → yellow, like a measurement heat map
+        t = clamp(t, 0.0, 1.0);
+        vec3 a = vec3(0.10, 0.20, 0.75), b = vec3(0.05, 0.70, 0.85), c = vec3(0.30, 0.85, 0.35), d = vec3(1.0, 0.92, 0.25);
+        return t < 0.33 ? mix(a, b, t / 0.33) : t < 0.66 ? mix(b, c, (t - 0.33) / 0.33) : mix(c, d, (t - 0.66) / 0.34);
+      }
+      void main(){
+        float t = (vH + 0.35) / 1.45;
+        vec3 n = normalize(vN);
+        float l = 0.55 + 0.45 * clamp(dot(n, normalize(vec3(-0.4, 0.8, 0.45))), 0.0, 1.0);
+        vec3 col = cmap(t) * l * 1.2;
+        vec2 gr = abs(fract(vUv * vec2(46.0, 30.0)) - 0.5);
+        float grid = 1.0 - smoothstep(0.0, 0.06, min(gr.x, gr.y));
+        col = mix(col, vec3(0.9, 0.97, 1.0), grid * 0.28);
+        float edge = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x) * smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
+        gl_FragColor = vec4(col, 0.93 * uRise * edge);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set((Wc.x + Dc.x) / 2, 42, (Wc.y + Dc.y) / 2 - 25);
+  mesh.renderOrder = 8; mesh.visible = false;
+  return { mesh, mat };
+}
+const graph = buildGraph();
+scene.add(graph.mesh);
 
 /* ---- SEM world: gray nanoscale pattern, scanning beam, defect ---- */
 function buildSEM(lite) {
@@ -854,6 +911,15 @@ function buildCPU() {
 }
 const cpu = buildCPU();
 scene.add(cpu.g);
+// a scaled copy of the e-beam column that glides down from above and lands over the CPU die
+const miniCol = buildColumn();
+const MINI = 0.13, MINI_LAND = 8.4 + 0.6 - 20 * MINI;        // drum bottom just above the die top
+miniCol.scale.setScalar(MINI);
+miniCol.position.set(CPU_AT.x, 300, CPU_AT.z);
+miniCol.visible = false;
+scene.add(miniCol);
+const miniGlow = glowSprite('#d6c8ff'); miniGlow.scale.set(9, 9, 1); miniGlow.position.set(CPU_AT.x, 8.6, CPU_AT.z); miniGlow.visible = false;
+scene.add(miniGlow);
 
 /* ---- lithography optics: light → lens → mask → lenses → wafer ---- */
 function maskTexture() {
@@ -1033,7 +1099,7 @@ const KF = [
   { p: 0.845, t: V3(0, 0, 0), d: nrm(0.55, 0.85, 0.8), dist: 0.12 },
   { p: 0.97, t: V3(0, 0.007, 0), d: nrm(0.95, 0.62, 1.1), dist: 0.1 },
 ];
-const LVL = ['LITHOGRAPHY', 'OPC · BLURRY → SHARP', 'WAFER · E-BEAM TOOL', 'MULTIBEAM INSPECTION', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'PACKAGED CPU', 'INSIDE THE CHIP'];
+const LVL = ['PACKAGED CPU', 'WAFER · E-BEAM TOOL', 'MULTIBEAM · HEAT MAP', 'LITHOGRAPHY', 'OPC · BLURRY → SHARP', 'DIE · 20 × 20 mm', 'BLOCK · CPU_CORE0', 'SEM SCAN · DEFECT', 'FINFET + Cu STACK', 'INSIDE THE CHIP'];
 const LVL_P = [0, 0.22, 0.41, 0.515, 0.61, 0.82];
 const NK = KF.length, PP = KF.map((k) => k.p), LD = KF.map((k) => Math.log(k.dist));
 const SL = new Array(NK).fill(0);
@@ -1113,7 +1179,8 @@ function frame(now) {
   if (Math.abs(tp - sp) < 1e-6) sp = tp;
   if (hero.getBoundingClientRect().bottom <= 0) return;
   const pRaw = sp;
-  const p = Math.min(Math.max((pRaw - 0.18) / 0.56, 0), 1);   // inspection → stack stages run from 18% to 74% of the scroll
+  // CPU 0–10% · inspection+graph 10–28% (p 0–0.42) · litho 28–38% · OPC 38–46% · die→stack 46–86% (p 0.42–1) · inside 86–100%
+  const p = pRaw < 0.28 ? lerp(0, 0.42, clamp((pRaw - 0.10) / 0.18, 0, 1)) : lerp(0.42, 1, clamp((pRaw - 0.46) / 0.40, 0, 1));
 
   pmx += (mouse.nx - pmx) * (1 - Math.exp(-dt / 280)); pmy += (mouse.ny - pmy) * (1 - Math.exp(-dt / 280));
   const cam = cameraAt(p);
@@ -1126,7 +1193,7 @@ function frame(now) {
 
   const aspect = W / H;
   const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
-  const dive = sstep(0.70, 0.745, sp);                        // fly into the stack before the cut to the packaged CPU
+  const dive = sstep(0.84, 0.868, sp);                        // fly into the stack before the cut inside the chip
   const dist = cam.dist * fit * lerp(1, 0.32, dive * dive);
   camera.position.copy(cam.target).addScaledVector(dir, dist);
   camera.near = dist * 0.02; camera.far = dist * 60 + 4000;
@@ -1161,7 +1228,7 @@ function frame(now) {
   // wafer-map probe
   let probe = '—';
   waferMat.uniforms.uHoverOn.value = 0;
-  if (mouse.inside && dist > 40 && pRaw >= 0.18 && pRaw < 0.74) {
+  if (mouse.inside && dist > 40 && pRaw >= 0.10 && pRaw < 0.28) {
     ray.setFromCamera({ x: mouse.nx, y: -mouse.ny }, camera);
     if (ray.ray.intersectPlane(ground, hitP) && Math.hypot(hitP.x - Wc.x, hitP.z - Wc.y) < WAFER_R - 3) {
       const gx = Math.floor((hitP.x - Dc.x) / PITCH_MM + 0.5), gz = Math.floor((hitP.z - Dc.y) / PITCH_MM + 0.5);
@@ -1242,14 +1309,18 @@ function frame(now) {
   heroBeam.material.uniforms.uOpacity.value = hb * (0.85 + 0.15 * Math.sin(now * 0.02));
   heroBeam.scale.y = 20 + lift; heroBeam.visible = hb > 0.001;
   heroGlow.material.opacity = hb; heroGlow.visible = hb > 0.001;
-  const mb = sstep(0.24, 0.39, p), mbOut = 1 - sstep(0.42, 0.47, p);
+  const mb = sstep(0.14, 0.27, p), mbOut = 1 - sstep(0.41, 0.42, p);
+  const gK = sstep(0.22, 0.30, p) * mbOut;
+  graph.mesh.visible = gK > 0.001;
+  graph.mat.uniforms.uRise.value = gK; graph.mat.uniforms.uTime.value = now * 0.001;
   multi.g.visible = mb > 0.001 && mbOut > 0.001;
   for (const it of multi.items) {
     const v = sstep(it.t0, it.t0 + 0.12, mb) * mbOut;
     const pulse = it.red ? 0.75 + 0.25 * Math.sin(now * 0.008) : 1;
     it.frame.material.opacity = v * 0.9 * pulse;
     it.fill.material.opacity = v * (it.red ? 0.3 : 0.08) * pulse;
-    if (it.beam) it.beam.material.uniforms.uOpacity.value = v * (it.red ? 1 : 0.7);
+    if (it.beam) { it.beam.material.uniforms.uOpacity.value = v * (it.red ? 1 : 0.7); it.beam.position.y = it.frame.position.y + (1 - sstep(0, 0.7, v)) * 320; }
+    it.frame.position.y = it.baseY + (1 - sstep(0.5, 1, v)) * 12;
   }
   sem.root.visible = semK > 0.001;
   if (sem.root.visible) {
@@ -1268,11 +1339,12 @@ function frame(now) {
   }
 
   // ---- ASML-inspired opening: CPU → light through lenses → blurry→sharp, before stage 01 ----
-  const lensMode = pRaw < 0.10, patMode = pRaw >= 0.10 && pRaw < 0.18, cpuMode = pRaw >= 0.74 && !inMode;
+  const cpuMode = pRaw < 0.10, lensMode = pRaw >= 0.28 && pRaw < 0.38, patMode = pRaw >= 0.38 && pRaw < 0.46;
   const preMode = cpuMode || lensMode || patMode;
   const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
-  const fA = bump(0.085, 0.115), fB = bump(0.165, 0.195), fC = bump(0.725, 0.755);   // litho→OPC, OPC→inspection, stack→CPU
+  const fA = bump(0.085, 0.115), fB = bump(0.265, 0.295), fC = bump(0.365, 0.395), fD = bump(0.445, 0.475);   // CPU→wafer, graph→litho, litho→OPC, OPC→die
   cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode;
+  if (!cpuMode) { miniCol.visible = false; miniGlow.visible = false; }
   if (preMode) {
     wafer.visible = edge.visible = tool.visible = column.visible = false;
     heroBeam.visible = heroGlow.visible = false; multi.g.visible = false;
@@ -1281,16 +1353,23 @@ function frame(now) {
     let flash = 0, cd = 100;
     const look = _q1;
     if (cpuMode) {
-      const q = sstep(0.745, 0.885, pRaw), e = q * q * (3 - 2 * q);
-      cd = lerp(230, 10, Math.pow(e, 1.35));
-      const dir = _q2.set(lerp(0.34, 0.04, e) - pmx * 0.05, 1, lerp(0.9, 0.14, e)).normalize();
-      dir.applyAxisAngle(yAxis, reduceMotion ? 0 : Math.sin(now * 0.00012) * 0.15 * (1 - e));
-      look.set(CPU_AT.x, 7.5, CPU_AT.z);
+      const q = sstep(0, 0.10, pRaw);
+      // 1) push in to a close-up of the die, 2) the e-beam machine glides down from above and lands on it
+      const zin = sstep(0, 0.45, q), land = sstep(0.42, 0.86, q);
+      const zi = zin * zin * (3 - 2 * zin), ld = land * land * (3 - 2 * land);
+      cd = lerp(230, 58, Math.pow(zi, 1.2)) + ld * 26;
+      const dir = _q2.set(lerp(0.34, 0.3, zi) - pmx * 0.05, lerp(1, 0.6, zi), lerp(0.9, 1, zi)).normalize();
+      dir.applyAxisAngle(yAxis, reduceMotion ? 0 : Math.sin(now * 0.00012) * 0.15 * (1 - zi));
+      look.set(CPU_AT.x, lerp(7.5, 16, ld), CPU_AT.z);
+      miniCol.visible = land > 0.001;
+      miniCol.position.y = lerp(300, MINI_LAND, ld);
+      const lit = sstep(0.86, 0.95, q);
+      miniGlow.visible = lit > 0.001; miniGlow.material.opacity = lit * (reduceMotion ? 1 : 0.85 + 0.15 * Math.sin(now * 0.02));
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(INK);
-      flash = Math.max(fC, blackFlash);
+      flash = fA;
     } else if (lensMode) {
-      const q = sstep(0, 0.10, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.28, 0.38, pRaw), e = q * q * (3 - 2 * q);
       const ex = sstep(0.05, 0.5, q);
       litho.items.forEach((it) => it.obj.position.set(0, lerp(it.yC, it.yE, ex), 0));
       const yL = litho.items[1].obj.position.y;
@@ -1307,9 +1386,9 @@ function frame(now) {
       const dir = _q2.set(0.1, 0.22, 1).normalize().applyAxisAngle(yAxis, lerp(-0.35, 0.3, e) - pmx * 0.08);
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(STUDIO);
-      flash = fA;
+      flash = Math.max(fB, fC);
     } else {
-      const q = sstep(0.10, 0.18, pRaw), e = q * q * (3 - 2 * q);
+      const q = sstep(0.38, 0.46, pRaw), e = q * q * (3 - 2 * q);
       const gray = sstep(0.3, 0.48, q);
       pattern.mat.uniforms.uGray.value = gray;
       pattern.mat.uniforms.uSharp.value = sstep(0.5, 0.88, q);
@@ -1319,7 +1398,7 @@ function frame(now) {
       const dir = _q2.set(0.14, 0.62, 1).normalize().applyAxisAngle(yAxis, lerp(-0.2, 0.18, e) - pmx * 0.06);
       camera.position.copy(look).addScaledVector(dir, cd);
       scene.fog.color.copy(INK).lerp(STUDIO, gray);
-      flash = Math.max(fA, fB);
+      flash = Math.max(fC, fD);
     }
     camera.lookAt(look);
     camera.near = cd * 0.02; camera.far = cd * 60 + 50; camera.updateProjectionMatrix();
@@ -1328,14 +1407,14 @@ function frame(now) {
     scene.fog.near = lerp(cd * 2.2, cd * 0.05, flash); scene.fog.far = lerp(cd * 8, cd * 0.5, flash);
     hemi.intensity = cpuMode ? 0.45 : 1.0;
     hudDist = cd;
-  } else if (Math.max(fB, fC) > 0.001 && !inMode) {
-    const fm = Math.max(fB, fC);
+  } else if (Math.max(fA, fB, fD) > 0.001 && !inMode) {
+    const fm = Math.max(fA, fB, fD);
     scene.fog.color.lerp(INK, fm); scene.background.copy(scene.fog.color);
     scene.fog.near = lerp(scene.fog.near, dist * 0.05, fm); scene.fog.far = lerp(scene.fog.far, dist * 0.5, fm);
     waferMat.uniforms.uFogN.value = scene.fog.near; waferMat.uniforms.uFogF.value = scene.fog.far;
   }
   // cinematic depth of field over the chrome interconnect city around the stack
-  const dofK = (preMode || inMode) ? 0 : sstep(0.615, 0.645, pRaw) * (1 - sstep(0.72, 0.74, pRaw));
+  const dofK = (preMode || inMode) ? 0 : sstep(0.705, 0.735, pRaw) * (1 - sstep(0.845, 0.862, pRaw));
   bokeh.enabled = dofK > 0.01;
   if (bokeh.enabled) {
     bokeh.uniforms.focus.value = dist;
@@ -1356,9 +1435,9 @@ function frame(now) {
   if (hint) hint.style.opacity = (1 - sstep(0.004, 0.02, pRaw)).toFixed(3);
   let lvl = 0; for (let i = 0; i < LVL_P.length; i++) if (p >= LVL_P[i]) lvl = i;
   if (inK > 0.5) lvl = 6;
-  lvl = pRaw < 0.10 ? 0 : pRaw < 0.18 ? 1 : inMode ? 9 : cpuMode ? 8 : Math.min(lvl, 5) + 2;
+  lvl = cpuMode ? 0 : lensMode ? 3 : patMode ? 4 : inMode ? 9 : [1, 2, 5, 6, 7, 8][Math.min(lvl, 5)];
   ladder.forEach((li, i) => { li.classList.toggle('on', i === lvl); li.classList.toggle('done', i < lvl); });
-  if (legend) legend.classList.toggle('show', lvl === 7 || lvl === 9);
+  if (legend) legend.classList.toggle('show', lvl === 8 || lvl === 9);
   const fov = 2 * hudDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   setText(hud.level, LVL[lvl]);
   setText(hud.fov, fmtLen(fov));
