@@ -752,15 +752,38 @@ function buildSEM(lite) {
     runs.push([path[a0], path[path.length - 1]]);
   }
   const cxOf = (i) => -R + (i + 0.5) * G, czOf = (j) => -R + (j + 0.5) * G;
-  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), gray, runs.length);
+  // soft, rounded resist lines (like a real SEM image): a rounded-top profile swept along each run,
+  // with dome caps at the ends so lines and corners are smooth instead of boxy
+  const profile = new THREE.Shape();
+  const rr = LW * 0.46;
+  profile.moveTo(-LW / 2, 0);
+  profile.lineTo(-LW / 2, LH - rr);
+  profile.quadraticCurveTo(-LW / 2, LH, -LW / 2 + rr, LH);
+  profile.lineTo(LW / 2 - rr, LH);
+  profile.quadraticCurveTo(LW / 2, LH, LW / 2, LH - rr);
+  profile.lineTo(LW / 2, 0);
+  profile.lineTo(-LW / 2, 0);
+  const lineGeo = new THREE.ExtrudeGeometry(profile, { depth: 1, bevelEnabled: false, curveSegments: 10 });
+  lineGeo.translate(0, 0, -0.5); lineGeo.rotateY(Math.PI / 2);       // runs along local x, unit length
+  lineGeo.computeVertexNormals();
+  const capGeo = new THREE.SphereGeometry(0.5, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  const lines = new THREE.InstancedMesh(lineGeo, gray, runs.length);
+  const caps = new THREE.InstancedMesh(capGeo, gray, runs.length * 2);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+  const qH = new THREE.Quaternion(), qV = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  let ci = 0;
   runs.forEach(([p0, p1], i) => {
-    const x0 = cxOf(Math.min(p0[0], p1[0])), x1 = cxOf(Math.max(p0[0], p1[0]));
-    const z0 = czOf(Math.min(p0[1], p1[1])), z1 = czOf(Math.max(p0[1], p1[1]));
-    pv.set((x0 + x1) / 2, LH / 2 + 0.05, (z0 + z1) / 2); sv.set(x1 - x0 + LW, LH, z1 - z0 + LW);
-    m4.compose(pv, q, sv); im.setMatrixAt(i, m4);
+    const ax = cxOf(p0[0]), az = czOf(p0[1]), bx = cxOf(p1[0]), bz = czOf(p1[1]);
+    const horiz = p0[1] === p1[1];
+    const len = Math.max(Math.abs(bx - ax), Math.abs(bz - az));
+    pv.set((ax + bx) / 2, 0.05, (az + bz) / 2); sv.set(Math.max(len, 0.001), 1, 1);
+    m4.compose(pv, horiz ? qH : qV, sv); lines.setMatrixAt(i, m4);
+    for (const [x, z] of [[ax, az], [bx, bz]]) {
+      pv.set(x, 0.05, z); sv.set(LW, LH * 2, LW);
+      m4.compose(pv, q, sv); caps.setMatrixAt(ci++, m4);
+    }
   });
-  im.castShadow = true; im.receiveShadow = true; root.add(im);
+  for (const im of [lines, caps]) { im.castShadow = true; im.receiveShadow = true; root.add(im); }
 
   // the defect: a small bridge blob between two lines
   const dx0 = cxOf(defI) + G * 0.5, dz0 = czOf(defJ);
