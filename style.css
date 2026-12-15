@@ -421,3 +421,31 @@ main > .section { position: relative; }
 .lead-card h3 { font-size: 19px; }
 .lead-card p { color: var(--muted); font-size: 14.5px; margin-top: 8px; }
 @media (max-width: 860px) { .more-grid, .honors, .lead-grid { grid-template-columns: 1fr; } }
+
+/* livelier tapeouts */
+.thumb { animation: kenburns 18s ease-in-out infinite alternate; transform-origin: 40% 50%; }
+.proj:nth-child(2n) .thumb { animation-duration: 22s; transform-origin: 60% 40%; }
+@keyframes kenburns { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.16) translate(-2%, 1.5%); } }
+.thumb-wrap::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 35%, rgba(170,200,255,.22) 48%, rgba(120,230,255,.28) 50%, transparent 62%);
+  transform: translateX(-120%); animation: scanline 5.5s ease-in-out infinite; }
+.proj:nth-child(2) .thumb-wrap::after { animation-delay: 1.4s; } .proj:nth-child(3) .thumb-wrap::after { animation-delay: 2.8s; } .proj:nth-child(4) .thumb-wrap::after { animation-delay: 4.1s; }
+@keyframes scanline { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+.gds-badge { position: absolute; top: 12px; left: 12px; z-index: 2; display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; color: #e0f2ff; padding: 4px 9px; border-radius: 6px;
+  background: rgba(5,9,16,.7); border: 1px solid rgba(120,200,255,.35); backdrop-filter: blur(6px); }
+.gds-badge i { width: 7px; height: 7px; border-radius: 50%; background: #3ddc97; box-shadow: 0 0 8px #3ddc97; animation: rec 1.6s ease-in-out infinite; }
+@keyframes rec { 50% { opacity: .25; } }
+.proj { transition: transform .25s, box-shadow .3s, border-color .3s; }
+.proj:hover { border-color: rgba(120,200,255,.45); box-shadow: 0 30px 80px -30px rgba(80,160,255,.55), 0 0 0 1px rgba(120,200,255,.25); }
+button.proj-link { background: none; border: 1px solid rgba(160,200,255,.35); border-radius: 999px; padding: 6px 14px; cursor: pointer; font-family: var(--mono); font-size: 13px; color: #e0e7ff; transition: all .2s; }
+button.proj-link:hover { background: rgba(120,190,255,.15); border-color: #a5c8ff; box-shadow: 0 0 18px rgba(120,190,255,.35); }
+.gds-modal { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: rgba(3,6,12,.78); backdrop-filter: blur(8px); padding: 16px; }
+.gds-modal[hidden] { display: none; }
+.gds-box { width: min(1100px, 100%); height: min(720px, 88vh); display: flex; flex-direction: column; border-radius: 16px; overflow: hidden;
+  border: 1px solid rgba(160,200,255,.3); background: #05080e; box-shadow: 0 40px 120px -30px rgba(0,0,0,.9); }
+.gds-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; color: #c7d2fe; font-size: 12px; border-bottom: 1px solid var(--line); }
+.gds-close { background: none; border: 0; color: #e0e7ff; font-size: 16px; cursor: pointer; }
+.gds-box iframe { flex: 1; width: 100%; border: 0; background: #000; }
+.gds-note { padding: 8px 14px; font-size: 11px; color: #7f8ba0; }
+@media (prefers-reduced-motion: reduce) { .thumb, .thumb-wrap::after, .gds-badge i { animation: none; } }

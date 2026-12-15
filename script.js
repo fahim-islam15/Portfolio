@@ -2,7 +2,7 @@
    PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
    photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
    ===================================================================== */
-import { drawDieThumb } from './textures.js?v=40';
+import { drawDieThumb } from './textures.js?v=41';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nav = document.getElementById('nav');
@@ -93,3 +93,16 @@ document.querySelectorAll('.proj, .cell').forEach((el) => {
   });
   el.addEventListener('pointerleave', () => { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); });
 });
+
+// "Explore in 3D": open the real GDS layout in the Tiny Tapeout 3D viewer (loads only on click)
+const gdsModal = document.getElementById('gdsModal'), gdsFrame = document.getElementById('gdsFrame'), gdsTitle = document.getElementById('gdsTitle');
+document.querySelectorAll('.view3d').forEach((b) => b.addEventListener('click', () => {
+  if (!gdsModal) return;
+  gdsFrame.src = 'https://gds-viewer.tinytapeout.com/?model=' + b.dataset.gds;
+  gdsTitle.textContent = 'GDS · ' + (b.closest('.proj').querySelector('h3')?.textContent || '3D layout');
+  gdsModal.hidden = false;
+}));
+const closeGds = () => { if (gdsModal) { gdsModal.hidden = true; gdsFrame.src = 'about:blank'; } };
+document.getElementById('gdsClose')?.addEventListener('click', closeGds);
+gdsModal?.addEventListener('click', (e) => { if (e.target === gdsModal) closeGds(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGds(); });

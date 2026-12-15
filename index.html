@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 
@@ -281,43 +281,43 @@
     <div class="projects">
       <article class="proj reveal">
         <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
-        <div class="thumb-wrap"><canvas class="thumb" data-seed="41"></canvas></div>
+        <div class="thumb-wrap"><span class="gds-badge"><i></i>GDS</span><canvas class="thumb" data-seed="77"></canvas></div>
         <div class="proj-body">
-          <span class="proj-id">TO-001 · RTL→GDSII · sky130</span>
-          <h3>Golomb-Rice Encoder <code>GRC_TOP</code></h3>
-          <p>The entropy-coding stage of a FLAC-style lossless audio codec in hardware: unary quotient plus truncated-binary remainder for an arbitrary 16-bit divisor, built as an explicit Moore FSM and datapath and targeting 100&nbsp;MHz.</p>
-          <ul class="chips"><li>SystemVerilog</li><li>LibreLane</li><li>sky130</li></ul>
-          <div class="proj-links">
-            <a class="proj-link" href="https://github.com/fahim-islam15/Golomb_Rice-style" target="_blank" rel="noopener">View repo →</a>
-            <a class="proj-link" href="https://gds-viewer.tinytapeout.com/?model=https://raw.githubusercontent.com/fahim-islam15/Golomb_Rice-style/main/GRC_TOP.gds" target="_blank" rel="noopener">3D layout →</a>
-          </div>
-        </div>
-      </article>
-      <article class="proj reveal">
-        <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
-        <div class="thumb-wrap"><canvas class="thumb" data-seed="77"></canvas></div>
-        <div class="proj-body">
-          <span class="proj-id">TO-002 · RTL→GDSII · sky130</span>
+          <span class="proj-id">TO-001 · FPGA + RTL→GDSII · sky130</span>
           <h3>VGA Controller, 800×600 @ 60&nbsp;Hz</h3>
           <p>A VESA SVGA timing sequencer: a 17-state Moore FSM drives an 11-bit/10-bit counter datapath with eight comparators. Sequencing lives only in the FSM; state lives only in the datapath. A conference paper comparing it with a free-running-counter design on area, timing and power is in progress.</p>
           <ul class="chips"><li>SystemVerilog</li><li>FPGA</li><li>sky130</li></ul>
           <div class="proj-links">
             <a class="proj-link" href="https://github.com/fahim-islam15/VGA_Controller" target="_blank" rel="noopener">View repo →</a>
-            <a class="proj-link" href="https://gds-viewer.tinytapeout.com/?model=https://raw.githubusercontent.com/fahim-islam15/VGA_Controller/master/VGA_TOP.gds" target="_blank" rel="noopener">3D layout →</a>
+            <button class="proj-link view3d" type="button" data-gds="https://raw.githubusercontent.com/fahim-islam15/VGA_Controller/master/VGA_TOP.gds">Explore in 3D ⟳</button>
           </div>
         </div>
       </article>
       <article class="proj reveal">
         <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
-        <div class="thumb-wrap"><canvas class="thumb" data-seed="123"></canvas></div>
+        <div class="thumb-wrap"><span class="gds-badge"><i></i>GDS</span><canvas class="thumb" data-seed="123"></canvas></div>
         <div class="proj-body">
-          <span class="proj-id">TO-003 · FPGA + ASIC · sky130</span>
+          <span class="proj-id">TO-002 · FPGA + ASIC · sky130</span>
           <h3>3×3 Unsigned Multiplier</h3>
           <p>One design taken through both the FPGA and the ASIC flow to compare how LUTs and standard cells react to the same RTL. It is verified exhaustively across all 64 input cases.</p>
           <ul class="chips"><li>Verilog</li><li>OpenLane</li><li>sky130</li></ul>
           <div class="proj-links">
             <a class="proj-link" href="https://github.com/fahim-islam15/3x3-Multipler" target="_blank" rel="noopener">View repo →</a>
-            <a class="proj-link" href="https://gds-viewer.tinytapeout.com/?model=https://raw.githubusercontent.com/fahim-islam15/3x3-Multipler/main/MUL3X3_RTL_IMP_TOP.gds" target="_blank" rel="noopener">3D layout →</a>
+            <button class="proj-link view3d" type="button" data-gds="https://raw.githubusercontent.com/fahim-islam15/3x3-Multipler/main/MUL3X3_RTL_IMP_TOP.gds">Explore in 3D ⟳</button>
+          </div>
+        </div>
+      </article>
+      <article class="proj reveal">
+        <span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
+        <div class="thumb-wrap"><span class="gds-badge"><i></i>GDS</span><canvas class="thumb" data-seed="41"></canvas></div>
+        <div class="proj-body">
+          <span class="proj-id">TO-003 · RTL→GDSII · sky130</span>
+          <h3>Golomb-Rice Encoder <code>GRC_TOP</code></h3>
+          <p>The entropy-coding stage of a FLAC-style lossless audio codec in hardware: unary quotient plus truncated-binary remainder for an arbitrary 16-bit divisor, built as an explicit Moore FSM and datapath and targeting 100&nbsp;MHz.</p>
+          <ul class="chips"><li>SystemVerilog</li><li>LibreLane</li><li>sky130</li></ul>
+          <div class="proj-links">
+            <a class="proj-link" href="https://github.com/fahim-islam15/Golomb_Rice-style" target="_blank" rel="noopener">View repo →</a>
+            <button class="proj-link view3d" type="button" data-gds="https://raw.githubusercontent.com/fahim-islam15/Golomb_Rice-style/main/GRC_TOP.gds">Explore in 3D ⟳</button>
           </div>
         </div>
       </article>
@@ -362,6 +362,15 @@
   </section>
 </main>
 
+
+<div class="gds-modal" id="gdsModal" hidden>
+  <div class="gds-box" role="dialog" aria-modal="true" aria-label="3D chip layout">
+    <div class="gds-head"><span class="mono" id="gdsTitle">GDS · 3D layout</span><button type="button" class="gds-close" id="gdsClose" aria-label="Close">✕</button></div>
+    <iframe id="gdsFrame" title="Interactive 3D GDS layout" loading="lazy"></iframe>
+    <p class="gds-note mono">Real layout from the repo, rendered by the Tiny Tapeout GDS viewer · drag to orbit, scroll to zoom</p>
+  </div>
+</div>
+
 <footer class="footer">
   <span>© <span id="year">2026</span> Fahim Islam</span>
   <span class="mono">DRC: 0 · LVS: clean · Taped out with HTML/CSS/JS</span>
@@ -375,7 +384,7 @@
   }
 }
 </script>
-<script type="module" src="scene.js?v=40"></script>
-<script type="module" src="script.js?v=40"></script>
+<script type="module" src="scene.js?v=41"></script>
+<script type="module" src="script.js?v=41"></script>
 </body>
 </html>
