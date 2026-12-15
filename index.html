@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 
@@ -52,58 +52,40 @@
         </div>
       </div>
 
-      <div class="cap cap-side" data-in="0.135" data-out="0.192">
-        <span class="lvl">01 / E-BEAM INSPECTION</span>
-        <h2>Every wafer gets inspected.</h2>
-        <p>Inside that processor is a die cut from a wafer like this one. In the fab, an electron-beam column hovers millimetres above it, hunting for defects smaller than a virus.</p>
+      <div class="cap cap-side" data-in="0.12" data-out="0.188">
+        <span class="lvl">01 / SILICON WAFER</span>
+        <h2>It all starts on a wafer.</h2>
+        <p>That die was cut from a round silicon wafer like this one, alongside hundreds of identical copies. Here's how its patterns were made.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.205" data-out="0.268">
-        <span class="lvl">02 / MULTIBEAM · HEAT MAP</span>
-        <h2>Beams from the air, data in 3D.</h2>
-        <p>Many beams drop onto the dies at once. Their measurements rise into a heat map of where the printed pattern drifts, and red flags the defect.</p>
+      <div class="cap cap-side" data-in="0.22" data-out="0.30">
+        <span class="lvl">02 / LITHOGRAPHY</span>
+        <h2>Printing with light.</h2>
+        <p>Light shines through a patterned mask and a column of precision lenses, exposing the circuit pattern onto the wafer, with features thousands of times thinner than a hair.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.30" data-out="0.375">
-        <span class="lvl">03 / LITHOGRAPHY</span>
-        <h2>How the pattern was formed.</h2>
-        <p>Zoom in, and the pattern began as light. It shone through a patterned mask and a column of precision lenses, then landed on the wafer, printing features thousands of times thinner than a hair.</p>
+      <div class="cap cap-side" data-in="0.34" data-out="0.44">
+        <span class="lvl">03 / ETCHING</span>
+        <h2>The beam carves the pattern.</h2>
+        <p>A beam sweeps across the silicon. Wherever it passes, the exposed pattern is etched in, glowing blue as it's carved, then cooling into crisp, permanent lines.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.40" data-out="0.455">
-        <span class="lvl">04 / COMPUTATIONAL LITHOGRAPHY</span>
-        <h2>From blurry to sharp.</h2>
-        <p>Light blurs at this scale. Simulation predicts the blur, the mask is corrected to cancel it, and the printed pattern comes out crisp, exactly as designed.</p>
-      </div>
-
-      <div class="cap cap-side" data-in="0.478" data-out="0.519">
-        <span class="lvl">05 / DIE · FLOORPLAN</span>
-        <h2>Partition. Place. Power.</h2>
-        <p>CPU cores, L2 SRAM, GPU, SerDes inductors and a DDR PHY, ringed by aluminium bond pads and a seal ring.</p>
-      </div>
-
-      <div class="cap cap-side" data-in="0.526" data-out="0.574">
-        <span class="lvl">06 / BLOCK · CPU_CORE0</span>
-        <h2>Turning ASM charts into silicon.</h2>
-        <p>Cache macros on the right; on the left, a sea of standard cells routed in copper.</p>
-      </div>
-
-      <div class="cap cap-side" data-in="0.615" data-out="0.715">
-        <span class="lvl">07 / SEM SCAN</span>
+      <div class="cap cap-side" data-in="0.48" data-out="0.60">
+        <span class="lvl">04 / SEM INSPECTION</span>
         <h2>The beam finds the flaw.</h2>
-        <p>At nanometre scale the focused beam traces the printed pattern line by line. A bridge between two lines lights up, and it's boxed in red as a defect.</p>
+        <p>An electron beam traces the etched pattern line by line. A bridge between two lines lights up, and it's boxed in red as a defect.</p>
       </div>
 
-      <div class="cap cap-side" data-in="0.78" data-out="0.855">
-        <span class="lvl">08 / FINFETs + INTERCONNECT</span>
-        <h2>Down to the transistor.</h2>
-        <p>Silicon fins, gate stacks, tungsten contacts and copper metal layers, lifted out of the chip. From RTL down to analog, this is the level I care about.</p>
+      <div class="cap cap-side" data-in="0.68" data-out="0.855">
+        <span class="lvl">05 / FINFETs + INTERCONNECT</span>
+        <h2>Layer by layer, a transistor.</h2>
+        <p>Repeated many times over, print, etch and inspect build silicon fins, gate stacks, tungsten contacts and copper metal layers. From RTL down to analog, this is the level I care about.</p>
       </div>
 
       <div class="cap cap-side cap-final" data-in="0.905" data-out="9">
-        <span class="lvl">09 / INSIDE THE CHIP</span>
+        <span class="lvl">06 / INSIDE THE CHIP</span>
         <h2>Tiny switches, flicking on and off.</h2>
-        <p>Down among the transistors, current climbs the vias one step after another. Every flick pushes electricity through metal and turns some of it into heat. Designing for that is my job.</p>
+        <p>Power on. Down among the transistors, current climbs the vias one step after another. Every flick pushes electricity through metal and turns some of it into heat. Designing for that is my job.</p>
         <a class="btn" href="#about">Explore my work ↓</a>
       </div>
 
@@ -115,7 +97,7 @@
       </aside>
 
       <ol class="ladder" aria-hidden="true">
-        <li>cpu</li><li>wafer</li><li>beams</li><li>litho</li><li>opc</li><li>die</li><li>block</li><li>scan</li><li>gate</li><li>inside</li>
+        <li>cpu</li><li>wafer</li><li>litho</li><li>etch</li><li>scan</li><li>gate</li><li>inside</li>
       </ol>
 
       <div class="legend" id="legend" aria-hidden="true">
@@ -356,7 +338,7 @@
   }
 }
 </script>
-<script type="module" src="scene.js?v=30"></script>
-<script type="module" src="script.js?v=30"></script>
+<script type="module" src="scene.js?v=32"></script>
+<script type="module" src="script.js?v=32"></script>
 </body>
 </html>
