@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=54';
+} from './textures.js?v=56';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -47,7 +47,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#0e141d');
 scene.fog = new THREE.Fog('#0e141d', 1300, 3000);
-const camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
+const BASE_FOV = 35;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 1, 10000);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -1227,29 +1228,37 @@ function patternCanvases() {
 function buildPattern() {
   const root = new THREE.Group(); root.position.copy(PAT_AT); root.visible = false;
   const PC = patternCanvases();
-  const seg = small ? 160 : 260;
+  const seg = lite ? 320 : 420;                     // dense enough that line ends stay round in close-ups
   const geo = new THREE.PlaneGeometry(160, 160, seg, seg).rotateX(-Math.PI / 2);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { tS: { value: PC.sharp }, uH: { value: 4.5 }, uScan: { value: -0.1 }, uTime: { value: 0 }, uCu: { value: 0 } },
+    uniforms: { tS: { value: PC.sharp }, uH: { value: 4.5 }, uScan: { value: -0.1 }, uTime: { value: 0 }, uCu: { value: 0 }, uStep: { value: 1 / seg } },
     vertexShader: /* glsl */`
-      uniform sampler2D tS; uniform float uH, uScan;
-      varying vec3 vN; varying float vD; varying vec2 vUv;
+      uniform sampler2D tS; uniform float uH, uScan, uStep;
+      varying vec3 vN; varying float vD0; varying vec2 vUv;
       float carve(vec2 uv){ return 1.0 - smoothstep(uScan - 0.02, uScan + 0.02, uv.x); }
-      float hAt(vec2 uv){ return texture2D(tS, uv).r * carve(uv); }        // the pattern rises where the line of light has passed
+      // the pattern rises where the line of light has passed; a small 3×3 filter matched to the grid spacing
+      // turns the hard mask into a smooth wall so edges and rounded ends don't tear between grid points
+      float hAt(vec2 uv){
+        float e = uStep * 0.45, a = 0.0;
+        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) a += texture2D(tS, uv + vec2(float(i), float(j)) * e).r;
+        return (a / 9.0) * carve(uv);
+      }
       void main(){
         vUv = uv;
-        float d = 1.0 / 512.0;
+        float d = uStep;
         float h = hAt(uv);
         float hx = hAt(uv + vec2(d, 0.0)) - hAt(uv - vec2(d, 0.0));
         float hz = hAt(uv + vec2(0.0, d)) - hAt(uv - vec2(0.0, d));
-        vN = normalize(vec3(-hx * uH * 1.6, 2.0 * 160.0 / 512.0, hz * uH * 1.6));
-        vD = h;
+        vN = normalize(vec3(-hx * uH, 2.0 * 160.0 * uStep, hz * uH));
+        vD0 = h;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position + vec3(0.0, h * uH, 0.0), 1.0);
       }`,
     fragmentShader: /* glsl */`
-      uniform float uScan, uTime, uCu;
-      varying vec3 vN; varying float vD; varying vec2 vUv;
+      uniform sampler2D tS; uniform float uScan, uTime, uCu;
+      varying vec3 vN; varying float vD0; varying vec2 vUv;
       void main(){
+        // colour from the mask per pixel, so line edges stay crisp even where the geometry is coarse
+        float vD = mix(vD0, texture2D(tS, vUv).r * (1.0 - smoothstep(uScan - 0.02, uScan + 0.02, vUv.x)), 0.7);
         vec3 n = normalize(vN);
         float diff = clamp(dot(n, normalize(vec3(-0.45, 0.8, 0.35))), 0.0, 1.0);
         float sky = 0.5 + 0.5 * n.y;
@@ -1383,7 +1392,15 @@ function resize(force) {
   W = w; H = h;
   renderer.setSize(W, H, false);
   composer.setSize(W, H);
-  camera.aspect = W / H; camera.updateProjectionMatrix();
+  // portrait phones: widen the view so the subject fits the narrow width instead of looking zoomed-in,
+  // and lift the frame so the subject sits above the caption card at the bottom
+  const aspect = W / H, FIT = 0.8;
+  camera.aspect = aspect;
+  camera.fov = aspect < FIT
+    ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * FIT / aspect))
+    : BASE_FOV;
+  if (aspect < FIT) camera.setViewOffset(W, H, 0, Math.round(H * 0.1), W, H); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
 }
 addEventListener('resize', () => resize());
 resize(true);
