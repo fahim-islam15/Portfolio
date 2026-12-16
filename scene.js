@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=50';
+} from './textures.js?v=54';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -27,18 +27,21 @@ const canvas = document.getElementById('chip');
 const hero = document.getElementById('hero');
 const loader = document.getElementById('loader');
 
+// phones / tablets get a lighter render path: lower resolution, no MSAA, no shadows, no depth of field
+const small = Math.min(innerWidth, innerHeight) < 700;
+const lite = small || matchMedia('(pointer: coarse)').matches;
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance' });
 } catch (e) {
   if (loader) loader.textContent = 'WebGL is not available in this browser.';
   throw e;
 }
-const small = Math.min(innerWidth, innerHeight) < 700;
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.5 : 1.75));
+let dpr = Math.min(devicePixelRatio || 1, lite ? 1.25 : 1.75);
+renderer.setPixelRatio(dpr);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !lite;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
@@ -906,6 +909,25 @@ function pcbTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
   return t;
 }
+// bake many small static meshes that share a material into one mesh each (hundreds of draw calls → a handful)
+function mergeStatic(root, keep) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), groups = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || keep.has(o)) return;
+    const key = o.material.uuid + '|' + Object.keys(o.geometry.attributes).sort().join() + '|' + !!o.geometry.index;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  groups.forEach((list) => {
+    if (list.length < 2) return;
+    const geos = list.map((o) => o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
+    const merged = mergeGeometries(geos); if (!merged) return;
+    list.forEach((o) => o.parent.remove(o));
+    root.add(new THREE.Mesh(merged, list[0].material));
+  });
+}
+
 function buildCPU() {
   const g = new THREE.Group(); g.position.copy(CPU_AT); g.visible = false;
   const chrome = new THREE.MeshStandardMaterial({ color: '#e8ebef', metalness: 1, roughness: 0.12, envMap: studioEnv, envMapIntensity: 1.5 });
@@ -1132,6 +1154,7 @@ function buildCPU() {
   return { g, dieMat, traceMat, wireGlowMat, leds };
 }
 const cpu = buildCPU();
+mergeStatic(cpu.g, new Set(cpu.leds.map((l) => l.led)));
 scene.add(cpu.g);
 
 /* ---- lithography optics: light → lens → mask → lenses → wafer ---- */
@@ -1336,7 +1359,7 @@ const micro = new THREE.DirectionalLight('#fff4ea', 2.3);
 micro.position.set(0.05, 0.1, 0.07);
 micro.target.position.set(0, 0, 0);
 micro.castShadow = true;
-micro.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+micro.shadow.mapSize.set(lite ? 1024 : 2048, lite ? 1024 : 2048);
 Object.assign(micro.shadow.camera, { left: -0.045, right: 0.045, top: 0.045, bottom: -0.045, near: 0.001, far: 0.3 });
 micro.shadow.bias = -0.00002; micro.shadow.normalBias = 0.00003;
 scene.add(micro, micro.target);
@@ -1354,14 +1377,16 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 let W = 0, H = 0;
-function resize() {
-  W = canvas.clientWidth; H = canvas.clientHeight;
+function resize(force) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!force && w === W && h === H) return;          // mobile URL-bar show/hide fires resize without a real size change
+  W = w; H = h;
   renderer.setSize(W, H, false);
   composer.setSize(W, H);
   camera.aspect = W / H; camera.updateProjectionMatrix();
 }
-addEventListener('resize', resize);
-resize();
+addEventListener('resize', () => resize());
+resize(true);
 
 /* ------------------------------------------------------------------
    Camera path: monotone cubic (log distance) + Catmull-Rom (direction)
@@ -1453,9 +1478,23 @@ scene.fog = new THREE.Fog(fogCol, 1000, 4000);
 waferMat.uniforms.uFogC.value = scene.fog.color;
 scene.background = new THREE.Color('#0e141d');
 
+// adaptive resolution: if frames run slow for a while, render fewer pixels
+let slowAcc = 0, fastAcc = 0;
+const DPR_MAX = dpr, DPR_MIN = lite ? 0.7 : 1;
+function adaptDpr(rawDt) {
+  if (rawDt > 200) return;                                  // tab switch / hitch, ignore
+  slowAcc = rawDt > 26 ? slowAcc + 1 : Math.max(0, slowAcc - 2);
+  fastAcc = rawDt < 15 ? fastAcc + 1 : 0;
+  let next = dpr;
+  if (slowAcc > 45 && dpr > DPR_MIN) { next = Math.max(DPR_MIN, dpr - 0.15); slowAcc = 0; }
+  else if (fastAcc > 240 && dpr < DPR_MAX) { next = Math.min(DPR_MAX, dpr + 0.1); fastAcc = 0; }
+  if (next !== dpr) { dpr = next; renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr); resize(true); }
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(64, now - last); last = now;
+  const rawDt = now - last;
+  const dt = Math.min(64, rawDt); last = now;
   const tp = scrollP();
   sp = reduceMotion ? tp : sp + (tp - sp) * (1 - Math.exp(-dt / 140));
   if (Math.abs(tp - sp) < 1e-6) sp = tp;
@@ -1720,7 +1759,7 @@ function frame(now) {
   }
   // cinematic depth of field over the chrome interconnect city around the stack
   const dofK = (preMode || inMode) ? 0 : sstep(0.55, 0.58, pRaw) * (1 - sstep(0.845, 0.862, pRaw));
-  bokeh.enabled = dofK > 0.01;
+  bokeh.enabled = !lite && dofK > 0.01;
   if (bokeh.enabled) {
     bokeh.uniforms.focus.value = dist;
     bokeh.uniforms.aperture.value = (0.006 / dist) * dofK;
@@ -1728,6 +1767,7 @@ function frame(now) {
   }
 
   composer.render();
+  adaptDpr(rawDt);
 
   caps.forEach((c) => {
     const i = +c.dataset.in, o = +c.dataset.out;
@@ -1752,3 +1792,4 @@ function frame(now) {
 
 if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 900); }
 requestAnimationFrame(frame);
+if (/[?&]debug(&|=|$)/.test(location.search)) window.__dbg = { renderer, scene, lite, getDpr: () => dpr };   // open with ?debug to inspect render stats

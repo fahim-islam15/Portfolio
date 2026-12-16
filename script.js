@@ -2,7 +2,7 @@
    PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
    photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
    ===================================================================== */
-import { drawDieThumb } from './textures.js?v=50';
+import { drawDieThumb } from './textures.js?v=54';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nav = document.getElementById('nav');
@@ -79,10 +79,13 @@ const draw = () => thumbs.forEach((cv) => drawDieThumb(cv, +cv.dataset.seed || 1
   streak: cv.classList.contains('die-bg') ? 0.25 : 0.55,
 }));
 setTimeout(draw, 60);
-let to; addEventListener('resize', () => { clearTimeout(to); to = setTimeout(draw, 200); });
+// redraw only when the width really changes (phones fire resize whenever the URL bar slides)
+let to, lastW = innerWidth;
+addEventListener('resize', () => { if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(to); to = setTimeout(draw, 200); });
 
-// subtle 3D tilt on cards
-document.querySelectorAll('.proj, .cell').forEach((el) => {
+// subtle 3D tilt on cards (mouse / trackpad only; touch screens skip it)
+const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
+if (canHover) document.querySelectorAll('.proj, .cell').forEach((el) => {
   el.addEventListener('pointermove', (e) => {
     const r = el.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
@@ -111,7 +114,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGds(); });
 const ttFeature = document.getElementById('ttFeature');
 if (ttFeature) {
   const poster = ttFeature.querySelector('.tt-poster');
-  ttFeature.addEventListener('pointermove', (e) => {
+  if (canHover) ttFeature.addEventListener('pointermove', (e) => {
     const r = poster.getBoundingClientRect();
     poster.style.setProperty('--rx', (-((e.clientY - r.top) / r.height - 0.5) * 12).toFixed(2) + 'deg');
     poster.style.setProperty('--ry', (((e.clientX - r.left) / r.width - 0.5) * 16).toFixed(2) + 'deg');
