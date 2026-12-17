@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=56';
+} from './textures.js?v=58';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -48,6 +48,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#0e141d');
 scene.fog = new THREE.Fog('#0e141d', 1300, 3000);
 const BASE_FOV = 35;
+let PORTRAIT_FOV = BASE_FOV;     // widened view for tall phone screens (set in resize)
 const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 1, 10000);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -622,7 +623,7 @@ const column = buildColumn();
 scene.add(column);
 
 const heroBeam = new THREE.Mesh(beamGeo, beamMaterial('#c7b2ff'));
-heroBeam.position.set(Wc.x, 0, Wc.y); heroBeam.scale.set(0.7, 20, 0.7); heroBeam.renderOrder = 5;
+heroBeam.position.set(Wc.x, 0, Wc.y); heroBeam.scale.set(1.6, 20, 1.6); heroBeam.renderOrder = 5;
 scene.add(heroBeam);
 const heroGlow = glowSprite('#dcd0ff'); heroGlow.position.set(Wc.x, 0.3, Wc.y); heroGlow.scale.set(22, 22, 1); scene.add(heroGlow);
 
@@ -645,7 +646,7 @@ function buildMultibeam() {
     const fill = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     fill.scale.set(s, 1, s); fill.position.set(x, frame.position.y - 1.05, z); g.add(fill);
     let b = null;
-    if (beam) { b = new THREE.Mesh(beamGeo, beamMaterial(red ? '#ff4a5c' : '#f1e8ff')); b.scale.set(red ? 0.75 : 0.55, 520, red ? 0.75 : 0.55); b.position.set(x, frame.position.y, z); g.add(b); }
+    if (beam) { b = new THREE.Mesh(beamGeo, beamMaterial(red ? '#ff4a5c' : '#f1e8ff')); b.scale.set(red ? 1.4 : 1.1, 520, red ? 1.4 : 1.1); b.position.set(x, frame.position.y, z); g.add(b); }
     items.push({ x, z, frame, fill, beam: b, red, t0: red ? 0.62 : r() * 0.7, baseY: frame.position.y });
   }
   return { g, items };
@@ -1392,14 +1393,14 @@ function resize(force) {
   W = w; H = h;
   renderer.setSize(W, H, false);
   composer.setSize(W, H);
-  // portrait phones: widen the view so the subject fits the narrow width instead of looking zoomed-in,
-  // and lift the frame so the subject sits above the caption card at the bottom
+  // portrait phones: the close-up stages (CPU, litho, sim, patterning, inside) widen the view so the subject
+  // fits the narrow width; the wafer/stack stages already pull the camera back instead (see `fit`)
   const aspect = W / H, FIT = 0.8;
   camera.aspect = aspect;
   camera.fov = aspect < FIT
     ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * FIT / aspect))
     : BASE_FOV;
-  if (aspect < FIT) camera.setViewOffset(W, H, 0, Math.round(H * 0.1), W, H); else camera.clearViewOffset();
+  PORTRAIT_FOV = camera.fov;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', () => resize());
@@ -1530,6 +1531,7 @@ function frame(now) {
   dir.applyAxisAngle(yAxis, orbit - pmx * (0.16 * heroK + 0.05 + 0.15 * endK));
   dir.y += pmy * (0.1 * heroK + 0.04); dir.normalize();
 
+  camera.fov = BASE_FOV;
   const aspect = W / H;
   const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
   const dive = sstep(0.84, 0.868, sp);                        // fly into the stack before the cut inside the chip
@@ -1600,7 +1602,7 @@ function frame(now) {
     const sway = reduceMotion ? 0 : Math.sin(now * 0.0004) * 0.12;
     const settle = sstep(0, 0.48, iq);                        // 0 = matches the stack shot, 1 = down in the aisle
     const s2 = settle * settle * (3 - 2 * settle);
-    camera.clearViewOffset();
+    camera.clearViewOffset(); camera.fov = PORTRAIT_FOV;
     // start pose: same direction the stack was viewed from (0.95, 0.62, 1.1), a few µm above the transistors
     const sx = 4.6, sy = 10.5, sz = 9.5, stx = 0, sty = 1.2, stz = -0.5;   // above the metal ceiling, looking down through it
     camera.position.set(lerp(sx, sway + pmx * 0.2, s2) * U, lerp(sy, 1.45, s2) * U, lerp(sz, camZ, s2) * U);
@@ -1641,14 +1643,14 @@ function frame(now) {
   }
 
   // ---- e-beam column, hero beam, multibeam, SEM scan ----
-  const lift = (1 - sstep(0.07, 0.15, p)) * 900 + sstep(0.2, 0.31, p) * 1300;   // descends onto the wafer, later lifts away
+  const lift = 55 + (1 - sstep(0.05, 0.11, p)) * 845 + sstep(0.2, 0.31, p) * 1300;   // hovers 55 mm up so the beams show   // descends onto the wafer, later lifts away
   column.position.y = lift;
   column.visible = lift < 1250;
-  const hb = sstep(0.15, 0.19, p) * (1 - sstep(0.27, 0.31, p));
+  const hb = sstep(0.105, 0.13, p) * (1 - sstep(0.27, 0.31, p));                // main beam fires once the tool has landed
   heroBeam.material.uniforms.uOpacity.value = hb * (0.85 + 0.15 * Math.sin(now * 0.02));
   heroBeam.scale.y = 20 + lift; heroBeam.visible = hb > 0.001;
   heroGlow.material.opacity = hb; heroGlow.visible = hb > 0.001;
-  const mb = sstep(0.14, 0.27, p), mbOut = 1 - sstep(0.41, 0.42, p);
+  const mb = sstep(0.115, 0.185, p), mbOut = 1 - sstep(0.41, 0.42, p);          // inspection beams rain onto the dies
   const gK = sstep(0.22, 0.30, p) * mbOut;
   graph.mesh.visible = gK > 0.001;
   graph.mat.uniforms.uRise.value = gK; graph.mat.uniforms.uTime.value = now * 0.001;
@@ -1679,7 +1681,7 @@ function frame(now) {
 
   // ---- ASML-inspired opening: CPU → light through lenses → blurry→sharp, before stage 01 ----
   const cpuMode = pRaw < 0.10, lensMode = pRaw >= 0.22 && pRaw < 0.31, simMode = pRaw >= 0.31 && pRaw < 0.40, patMode = pRaw >= 0.40 && pRaw < 0.52;
-  multi.g.visible = graph.mesh.visible = false;   // removed stages
+  graph.mesh.visible = false;   // heat-map graph stays removed; the inspection beams are back
   const preMode = cpuMode || lensMode || simMode || patMode;
   if (preMode || pRaw >= 0.22) column.visible = heroBeam.visible = heroGlow.visible = false;   // e-beam only over the wafer
   const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
@@ -1690,7 +1692,7 @@ function frame(now) {
     wafer.visible = edge.visible = tool.visible = column.visible = false;
     heroBeam.visible = heroGlow.visible = false; multi.g.visible = false;
     field.root.visible = stack.root.visible = sem.root.visible = inside.root.visible = false;
-    camera.clearViewOffset();
+    camera.clearViewOffset(); camera.fov = PORTRAIT_FOV;
     let flash = 0, cd = 100;
     const look = _q1;
     if (cpuMode) {
