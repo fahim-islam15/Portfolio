@@ -11,12 +11,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=58';
+} from './textures.js?v=59';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1385,6 +1386,29 @@ bokeh.enabled = false;
 composer.addPass(bokeh);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// survival-horror mood: film grain, vignette, emergency-light flicker, red alarm glow at the edges,
+// and a hint of lens fringing while you "run" (scroll fast)
+const mood = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFlicker: { value: 1 }, uAlarm: { value: 0 }, uRun: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse; uniform float uTime, uFlicker, uAlarm, uRun; uniform vec2 uRes;
+    varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec2 c = vUv - 0.5;
+      float d = length(c * vec2(uRes.x / uRes.y, 1.0)) / length(vec2(uRes.x / uRes.y, 1.0) * 0.5);
+      vec2 off = c * 0.006 * uRun;
+      vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      col *= mix(1.0, smoothstep(1.15, 0.35, d), 0.55);                 // vignette
+      col *= uFlicker;                                                  // failing emergency lights
+      col += vec3(0.55, 0.03, 0.02) * uAlarm * smoothstep(0.45, 1.05, d); // red alarm wash from the edges
+      col += (hash(vUv * uRes + fract(uTime * 7.13) * 91.0) - 0.5) * 0.045; // film grain
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+});
+composer.addPass(mood);
+let flickEnd = 0, nextFlick = performance.now() + 3500, runK = 0, runPhase = 0;
 
 let W = 0, H = 0;
 function resize(force) {
@@ -1393,6 +1417,7 @@ function resize(force) {
   W = w; H = h;
   renderer.setSize(W, H, false);
   composer.setSize(W, H);
+  mood.uniforms.uRes.value.set(W, H);
   // portrait phones: the close-up stages (CPU, litho, sim, patterning, inside) widen the view so the subject
   // fits the narrow width; the wafer/stack stages already pull the camera back instead (see `fit`)
   const aspect = W / H, FIT = 0.8;
@@ -1514,6 +1539,8 @@ function frame(now) {
   const rawDt = now - last;
   const dt = Math.min(64, rawDt); last = now;
   const tp = scrollP();
+  // how fast the visitor is "running" through the story (scroll speed), smoothed
+  runK += (clamp(Math.abs(tp - sp) * 55, 0, 1) - runK) * (1 - Math.exp(-dt / 220));
   sp = reduceMotion ? tp : sp + (tp - sp) * (1 - Math.exp(-dt / 140));
   if (Math.abs(tp - sp) < 1e-6) sp = tp;
   if (hero.getBoundingClientRect().bottom <= 0) return;
@@ -1785,6 +1812,18 @@ function frame(now) {
     bokeh.uniforms.maxblur.value = 0.011 * dofK;
   }
 
+  // ---- survival-horror mood + running camera ----
+  mood.uniforms.uTime.value = now * 0.001;
+  if (!reduceMotion) {
+    runPhase += dt * (0.006 + 0.012 * runK);
+    camera.rotateX(Math.sin(runPhase * 2) * 0.0065 * runK);        // footstep bob
+    camera.rotateZ(Math.sin(runPhase) * 0.009 * runK);             // shoulder sway
+    camera.rotateY(Math.sin(runPhase * 0.5 + 1.3) * 0.004 * runK);
+    if (now > nextFlick) { flickEnd = now + 90 + Math.random() * 260; nextFlick = now + 4500 + Math.random() * 7000; }
+    mood.uniforms.uFlicker.value = now < flickEnd ? 0.62 + Math.random() * 0.3 : 1;
+    mood.uniforms.uAlarm.value = (0.12 + 0.22 * runK) * Math.pow(0.5 + 0.5 * Math.sin(now * 0.0026), 3);
+    mood.uniforms.uRun.value = runK;
+  } else { mood.uniforms.uFlicker.value = 1; mood.uniforms.uAlarm.value = 0.06; mood.uniforms.uRun.value = 0; }
   composer.render();
   adaptDpr(rawDt);
 

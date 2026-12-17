@@ -535,3 +535,32 @@ button.proj-link:hover { background: rgba(120,190,255,.15); border-color: #a5c8f
   .proj, .cell { transform: none; }
   .proj:hover .thumb { transform: none; }
 }
+
+/* ---------- survival-horror lab mood (subtle, original) ---------- */
+:root { --alert: #ff3b3b; }
+/* faint CRT scan lines over everything */
+body::after { content: ''; position: fixed; inset: 0; z-index: 90; pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(0,0,0,.09) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
+/* HUD status: blinking red alert lamp */
+.hud-alert b { color: #ff8a80; display: inline-flex; align-items: center; gap: 7px; }
+.hud-alert i { width: 7px; height: 7px; border-radius: 50%; background: var(--alert); box-shadow: 0 0 10px var(--alert); animation: alarmBlink 1.3s steps(1) infinite; }
+@keyframes alarmBlink { 50% { opacity: .15; box-shadow: none; } }
+/* caption cards: a thin red warning edge */
+.cap-side { border-top: 1px solid rgba(255,70,70,.45); box-shadow: inset 0 1px 0 rgba(255,80,80,.25), 0 30px 60px -20px rgba(0,0,0,.6); }
+.cap-side .lvl::before { content: '▲ '; color: var(--alert); }
+/* section eyebrows carry a red status dot */
+.section > .eyebrow::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 10px; vertical-align: 2px;
+  background: var(--alert); box-shadow: 0 0 8px var(--alert); }
+/* headings glitch once as they come into view, like a failing monitor */
+.section > h2.reveal.in, .cap-side.reveal.in h2 { animation: glitchIn .75s steps(2, end) .15s 1; }
+@keyframes glitchIn {
+  0%   { text-shadow: 3px 0 rgba(255,50,50,.8), -3px 0 rgba(60,220,255,.7); transform: translateX(2px); }
+  25%  { text-shadow: -4px 0 rgba(255,50,50,.8), 3px 0 rgba(60,220,255,.7); transform: translateX(-3px); clip-path: inset(10% 0 35% 0); }
+  50%  { text-shadow: 2px 0 rgba(255,50,50,.7), -2px 0 rgba(60,220,255,.6); transform: none; clip-path: inset(0 0 0 0); }
+  75%  { text-shadow: -1px 0 rgba(255,50,50,.5), 1px 0 rgba(60,220,255,.4); }
+  100% { text-shadow: none; transform: none; }
+}
+/* project + skill cards: red edge light on hover */
+.proj:hover, .sk-card:hover, .vl-panel:hover { border-color: rgba(255,80,80,.45); }
+@media (prefers-reduced-motion: reduce) { .hud-alert i { animation: none; } .section > h2.reveal.in, .cap-side.reveal.in h2 { animation: none; } }
+@media (max-width: 760px), (pointer: coarse) { body::after { mix-blend-mode: normal; opacity: .55; } }
