@@ -2,7 +2,7 @@
    PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
    photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
    ===================================================================== */
-import { drawDieThumb } from './textures.js?v=59';
+import { drawDieThumb } from './textures.js?v=60';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nav = document.getElementById('nav');
@@ -130,4 +130,40 @@ if (ttFeature) {
     setTimeout(() => { location.href = ttFeature.href; }, 720);
   });
   addEventListener('pageshow', () => document.querySelectorAll('.tt-wipe').forEach((w) => w.remove()));
+}
+
+/* ---------- survival-horror page mood ---------- */
+{
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const hero = document.getElementById('hero');
+  // flashlight follows the cursor once you're past the 3D story
+  const torch = document.querySelector('.torch');
+  if (torch && canHover) {
+    addEventListener('pointermove', (e) => { torch.style.setProperty('--mx', e.clientX + 'px'); torch.style.setProperty('--my', e.clientY + 'px'); }, { passive: true });
+    const tio = new IntersectionObserver(([en]) => torch.classList.toggle('on', !en.isIntersecting), { rootMargin: '0px 0px -60% 0px' });
+    if (hero) tio.observe(hero);
+  }
+  // HUD status cycles through alerts
+  const st = document.getElementById('hudStatus');
+  const msgs = ['LAB ALERT', 'CONTAINMENT BREACH', 'POWER UNSTABLE', 'SECTOR 7 SEALED', 'LAB ALERT'];
+  if (st && !reduce) { let k = 0; setInterval(() => { k = (k + 1) % msgs.length; st.textContent = msgs[k]; }, 3200); }
+  if (!reduce) {
+    // eyebrows type themselves in like a terminal log
+    const tio2 = new IntersectionObserver((ents) => ents.forEach((en) => {
+      if (!en.isIntersecting) return; tio2.unobserve(en.target);
+      const el = en.target, full = el.textContent; let i = 0; el.textContent = ''; el.classList.add('typing');
+      const tick = () => { el.textContent = full.slice(0, ++i); if (i < full.length) setTimeout(tick, 28 + Math.random() * 40); else setTimeout(() => el.classList.remove('typing'), 1400); };
+      setTimeout(tick, 250);
+    }), { threshold: 0.6 });
+    document.querySelectorAll('.section > .eyebrow').forEach((el) => tio2.observe(el));
+    // occasional power dip while reading the page below the story
+    const bo = document.querySelector('.blackout');
+    const dip = () => {
+      if (bo && hero && hero.getBoundingClientRect().bottom < 0 && !document.hidden) {
+        bo.classList.remove('dip'); void bo.offsetWidth; bo.classList.add('dip');
+      }
+      setTimeout(dip, 9000 + Math.random() * 12000);
+    };
+    setTimeout(dip, 8000);
+  }
 }

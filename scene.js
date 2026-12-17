@@ -17,7 +17,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=59';
+} from './textures.js?v=60';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1386,29 +1386,56 @@ bokeh.enabled = false;
 composer.addPass(bokeh);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-// survival-horror mood: film grain, vignette, emergency-light flicker, red alarm glow at the edges,
-// and a hint of lens fringing while you "run" (scroll fast)
+// survival-horror mood: cold desaturated grade, drifting haze, heavy vignette that tightens with
+// the heartbeat, failing emergency lights, a rotating red alarm beacon, signal tears and lens
+// fringing while you "run" (scroll fast). Original look: no game assets or symbols.
 const mood = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFlicker: { value: 1 }, uAlarm: { value: 0 }, uRun: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFlicker: { value: 1 }, uAlarm: { value: 0 }, uRun: { value: 0 },
+    uBeat: { value: 0 }, uTear: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float uTime, uFlicker, uAlarm, uRun; uniform vec2 uRes;
+    uniform sampler2D tDiffuse; uniform float uTime, uFlicker, uAlarm, uRun, uBeat, uTear; uniform vec2 uRes;
     varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
     void main(){
-      vec2 c = vUv - 0.5;
-      float d = length(c * vec2(uRes.x / uRes.y, 1.0)) / length(vec2(uRes.x / uRes.y, 1.0) * 0.5);
-      vec2 off = c * 0.006 * uRun;
-      vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
-      col *= mix(1.0, smoothstep(1.15, 0.35, d), 0.55);                 // vignette
-      col *= uFlicker;                                                  // failing emergency lights
-      col += vec3(0.55, 0.03, 0.02) * uAlarm * smoothstep(0.45, 1.05, d); // red alarm wash from the edges
-      col += (hash(vUv * uRes + fract(uTime * 7.13) * 91.0) - 0.5) * 0.045; // film grain
+      vec2 uv = vUv;
+      // signal tear: a few horizontal bands slip sideways for a moment
+      float band = floor(uv.y * 48.0);
+      float tear = step(0.82, hash(vec2(band, floor(uTime * 24.0)))) * uTear;
+      uv.x += (hash(vec2(band, uTime)) - 0.5) * 0.06 * tear;
+      vec2 c = uv - 0.5;
+      float asp = uRes.x / uRes.y;
+      float d = length(c * vec2(asp, 1.0)) / length(vec2(asp, 1.0) * 0.5);
+      vec2 off = c * (0.004 + 0.008 * uRun) + vec2(0.004 * tear, 0.0);
+      vec3 col = vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
+      // cold, drained grade: pull colour out, sink the blacks, tint shadows green-teal
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(col, vec3(lum), 0.38);
+      col = pow(max(col, 0.0), vec3(1.12));
+      col *= mix(vec3(0.80, 0.98, 0.92), vec3(1.04, 1.0, 0.95), smoothstep(0.0, 0.6, lum));
+      // low drifting haze
+      float fog = vnoise(uv * vec2(3.0 * asp, 3.0) + vec2(uTime * 0.05, uTime * 0.02)) * 0.6
+                + vnoise(uv * vec2(7.0 * asp, 7.0) - vec2(uTime * 0.09, 0.0)) * 0.4;
+      col += vec3(0.05, 0.07, 0.065) * fog * smoothstep(0.15, 1.0, 1.0 - uv.y + 0.3);
+      // vignette closes in a little on every heartbeat
+      float vig = smoothstep(1.1 - 0.08 * uBeat, 0.25, d);
+      col *= mix(1.0, vig, 0.72);
+      col *= uFlicker;                                                    // failing emergency lights
+      // rotating red alarm beacon sweeping round the frame edge, plus a steady red wash
+      float ang = atan(c.y, c.x * asp);
+      float sweep = pow(max(cos(ang - uTime * 2.4), 0.0), 6.0);
+      col += vec3(0.62, 0.03, 0.02) * uAlarm * smoothstep(0.35, 1.05, d) * (0.45 + 1.1 * sweep);
+      col += (hash(uv * uRes + fract(uTime * 7.13) * 91.0) - 0.5) * 0.07; // film grain
+      col *= 0.97 + 0.03 * sin(uv.y * uRes.y * 1.6 + uTime * 6.0);        // monitor scan lines
       gl_FragColor = vec4(col, 1.0);
     }`,
 });
 composer.addPass(mood);
-let flickEnd = 0, nextFlick = performance.now() + 3500, runK = 0, runPhase = 0;
+let flickEnd = 0, nextFlick = performance.now() + 3500, runK = 0, runPhase = 0, beatPhase = 0, tearEnd = 0, nextTear = performance.now() + 6000;
+const ecg = document.getElementById('hudEcg'), ecgCtx = ecg && ecg.getContext('2d'), ecgBuf = new Float32Array(90), bpmEl = document.getElementById('hudBpm');
+let ecgHead = 0, ecgAcc = 0, bpmShown = 0;
 
 let W = 0, H = 0;
 function resize(force) {
@@ -1814,16 +1841,43 @@ function frame(now) {
 
   // ---- survival-horror mood + running camera ----
   mood.uniforms.uTime.value = now * 0.001;
+  // heartbeat: resting ~64 bpm, climbs toward ~150 while you run
+  const bpm = 64 + 86 * runK;
+  beatPhase += dt * bpm / 60000;
+  const bp = beatPhase % 1;
+  const beat = Math.exp(-Math.pow((bp - 0.05) / 0.035, 2)) + 0.6 * Math.exp(-Math.pow((bp - 0.2) / 0.04, 2));
   if (!reduceMotion) {
-    runPhase += dt * (0.006 + 0.012 * runK);
-    camera.rotateX(Math.sin(runPhase * 2) * 0.0065 * runK);        // footstep bob
-    camera.rotateZ(Math.sin(runPhase) * 0.009 * runK);             // shoulder sway
-    camera.rotateY(Math.sin(runPhase * 0.5 + 1.3) * 0.004 * runK);
-    if (now > nextFlick) { flickEnd = now + 90 + Math.random() * 260; nextFlick = now + 4500 + Math.random() * 7000; }
-    mood.uniforms.uFlicker.value = now < flickEnd ? 0.62 + Math.random() * 0.3 : 1;
-    mood.uniforms.uAlarm.value = (0.12 + 0.22 * runK) * Math.pow(0.5 + 0.5 * Math.sin(now * 0.0026), 3);
+    runPhase += dt * (0.006 + 0.014 * runK);
+    camera.rotateX(Math.sin(runPhase * 2) * 0.009 * runK + beat * 0.0012);   // footstep bob + pulse
+    camera.rotateZ(Math.sin(runPhase) * 0.013 * runK);                      // shoulder sway
+    camera.rotateY(Math.sin(runPhase * 0.5 + 1.3) * 0.005 * runK);
+    if (now > nextFlick) {                                                  // lights fail, sometimes twice
+      flickEnd = now + 70 + Math.random() * 300;
+      nextFlick = Math.random() < 0.35 ? flickEnd + 120 + Math.random() * 160 : now + 3000 + Math.random() * 6000;
+    }
+    mood.uniforms.uFlicker.value = now < flickEnd ? 0.35 + Math.random() * 0.45 : 1;
+    if (now > nextTear) { tearEnd = now + 80 + Math.random() * 140; nextTear = now + 5000 + Math.random() * 9000; }
+    mood.uniforms.uTear.value = now < tearEnd ? 1 : 0;
+    mood.uniforms.uAlarm.value = 0.2 + 0.3 * runK;
     mood.uniforms.uRun.value = runK;
-  } else { mood.uniforms.uFlicker.value = 1; mood.uniforms.uAlarm.value = 0.06; mood.uniforms.uRun.value = 0; }
+    mood.uniforms.uBeat.value = beat;
+  } else { mood.uniforms.uFlicker.value = 1; mood.uniforms.uAlarm.value = 0.08; mood.uniforms.uRun.value = 0; mood.uniforms.uBeat.value = 0; mood.uniforms.uTear.value = 0; }
+  // HUD ECG trace
+  if (ecgCtx) {
+    ecgAcc += dt;
+    while (ecgAcc > 22) { ecgAcc -= 22; ecgBuf[ecgHead] = beat; ecgHead = (ecgHead + 1) % ecgBuf.length; }
+    const w = ecg.width, h = ecg.height, hot = runK > 0.45;
+    ecgCtx.clearRect(0, 0, w, h);
+    ecgCtx.strokeStyle = hot ? '#ff4d4d' : '#7dffb0'; ecgCtx.lineWidth = 1.5; ecgCtx.shadowColor = ecgCtx.strokeStyle; ecgCtx.shadowBlur = 4;
+    ecgCtx.beginPath();
+    for (let i = 0; i < ecgBuf.length; i++) {
+      const v = ecgBuf[(ecgHead + i) % ecgBuf.length], x = (i / (ecgBuf.length - 1)) * w, y = h * 0.62 - v * h * 0.5;
+      i ? ecgCtx.lineTo(x, y) : ecgCtx.moveTo(x, y);
+    }
+    ecgCtx.stroke();
+    const b = Math.round(bpm);
+    if (bpmEl && b !== bpmShown) { bpmShown = b; bpmEl.textContent = b + ' BPM'; bpmEl.parentElement.classList.toggle('hot', hot); }
+  }
   composer.render();
   adaptDpr(rawDt);
 
