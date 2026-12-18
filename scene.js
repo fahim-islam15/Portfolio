@@ -12,12 +12,13 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=60';
+} from './textures.js?v=63';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1391,10 +1392,10 @@ composer.addPass(new OutputPass());
 // fringing while you "run" (scroll fast). Original look: no game assets or symbols.
 const mood = new ShaderPass({
   uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFlicker: { value: 1 }, uAlarm: { value: 0 }, uRun: { value: 0 },
-    uBeat: { value: 0 }, uTear: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
+    uBeat: { value: 0 }, uTear: { value: 0 }, tPrev: { value: null }, uMix: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float uTime, uFlicker, uAlarm, uRun, uBeat, uTear; uniform vec2 uRes;
+    uniform sampler2D tDiffuse, tPrev; uniform float uTime, uFlicker, uAlarm, uRun, uBeat, uTear, uMix; uniform vec2 uRes;
     varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -1410,6 +1411,8 @@ const mood = new ShaderPass({
       float d = length(c * vec2(asp, 1.0)) / length(vec2(asp, 1.0) * 0.5);
       vec2 off = c * (0.004 + 0.008 * uRun) + vec2(0.004 * tear, 0.0);
       vec3 col = vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
+      // stage cuts: dissolve from the held last frame of the previous stage (slight zoom as it fades)
+      if (uMix > 0.001) col = mix(col, texture2D(tPrev, 0.5 + (uv - 0.5) * (1.0 - 0.06 * (1.0 - uMix))).rgb, uMix);
       // cold, drained grade: pull colour out, sink the blacks, tint shadows green-teal
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(col, vec3(lum), 0.38);
@@ -1433,6 +1436,28 @@ const mood = new ShaderPass({
     }`,
 });
 composer.addPass(mood);
+// crossfade between stages: while the scroll is close to a cut, keep a copy of the frame (before the
+// mood pass); when the cut happens, stop copying and dissolve that held frame into the new stage
+const prevRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+const copyQuad = new FullScreenQuad(new THREE.ShaderMaterial({
+  uniforms: { t: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }',
+  depthTest: false, depthWrite: false,
+}));
+mood.uniforms.tPrev.value = prevRT.texture;
+mood.capture = false;
+const moodRender = mood.render.bind(mood);
+mood.render = (r, wb, rb, dt, mask) => {
+  if (mood.capture) {
+    if (prevRT.width !== rb.width || prevRT.height !== rb.height) prevRT.setSize(rb.width, rb.height);
+    copyQuad.material.uniforms.t.value = rb.texture;
+    const old = r.getRenderTarget(); r.setRenderTarget(prevRT); copyQuad.render(r); r.setRenderTarget(old);
+  }
+  moodRender(r, wb, rb, dt, mask);
+};
+let stageKey = -1, cutAt = -1e9, capAt = -1e9;
+const CUTS = [0.10, 0.22, 0.31, 0.40, 0.52, 0.89];
 let flickEnd = 0, nextFlick = performance.now() + 3500, runK = 0, runPhase = 0, beatPhase = 0, tearEnd = 0, nextTear = performance.now() + 6000;
 const ecg = document.getElementById('hudEcg'), ecgCtx = ecg && ecg.getContext('2d'), ecgBuf = new Float32Array(90), bpmEl = document.getElementById('hudBpm');
 let ecgHead = 0, ecgAcc = 0, bpmShown = 0;
@@ -1640,7 +1665,7 @@ function frame(now) {
   const iq = sstep(0.888, 1, pRaw);                     // the heat-filled aisle is the ending
   const pkMode = false, flash2 = 0;
   let hudDist = dist;
-  const blackFlash = sstep(0, 1, 1 - Math.abs(2 * inK - 1));
+  const blackFlash = 0;   // crossfade replaces the old fade to black
   const inMode = inK > 0.5;
   inside.root.visible = inMode && !pkMode;
   wafer.visible = edge.visible = tool.visible = !pkMode;
@@ -1738,7 +1763,7 @@ function frame(now) {
   graph.mesh.visible = false;   // heat-map graph stays removed; the inspection beams are back
   const preMode = cpuMode || lensMode || simMode || patMode;
   if (preMode || pRaw >= 0.22) column.visible = heroBeam.visible = heroGlow.visible = false;   // e-beam only over the wafer
-  const bump = (a, b) => sstep(0, 1, 1 - Math.abs(2 * sstep(a, b, pRaw) - 1));
+  const bump = () => 0;   // stage cuts now crossfade (see mood pass) instead of dipping to black
   const fA = bump(0.085, 0.115), fB = bump(0.205, 0.235), fC = bump(0.295, 0.325), fE = bump(0.385, 0.415), fD = bump(0.51, 0.532);   // CPU→wafer, wafer→litho, litho→sim, sim→pattern, pattern→stack
   cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode; simStage.root.visible = simMode;
   if (simUI) simUI.style.opacity = simMode ? (sstep(0.315, 0.335, pRaw) * (1 - sstep(0.385, 0.40, pRaw))).toFixed(3) : '0';
@@ -1841,6 +1866,14 @@ function frame(now) {
 
   // ---- survival-horror mood + running camera ----
   mood.uniforms.uTime.value = now * 0.001;
+  // stage crossfade
+  const key = inMode ? 6 : cpuMode ? 0 : pRaw < 0.22 ? 1 : lensMode ? 2 : simMode ? 3 : patMode ? 4 : 5;
+  if (stageKey !== -1 && key !== stageKey && now - capAt < 200) cutAt = now;   // only fade from a fresh held frame
+  stageKey = key;
+  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 650), 0, 1);
+  mood.uniforms.uMix.value = 1 - fadeT * fadeT * (3 - 2 * fadeT);
+  mood.capture = fadeT >= 1 && CUTS.some((c) => Math.abs(pRaw - c) < 0.035);
+  if (mood.capture) capAt = now;
   // heartbeat: resting ~64 bpm, climbs toward ~150 while you run
   const bpm = 64 + 86 * runK;
   beatPhase += dt * bpm / 60000;
@@ -1904,4 +1937,4 @@ function frame(now) {
 
 if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 900); }
 requestAnimationFrame(frame);
-if (/[?&]debug(&|=|$)/.test(location.search)) window.__dbg = { renderer, scene, lite, getDpr: () => dpr };   // open with ?debug to inspect render stats
+if (/[?&]debug(&|=|$)/.test(location.search)) window.__dbg = { renderer, scene, lite, getDpr: () => dpr, mood };   // open with ?debug to inspect render stats
