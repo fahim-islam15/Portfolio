@@ -2,7 +2,7 @@
    PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
    photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
    ===================================================================== */
-import { drawDieThumb } from './textures.js?v=72';
+import { drawDieThumb } from './textures.js?v=74';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nav = document.getElementById('nav');
@@ -85,7 +85,7 @@ addEventListener('resize', () => { if (innerWidth === lastW) return; lastW = inn
 
 // subtle 3D tilt on cards (mouse / trackpad only; touch screens skip it)
 const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
-if (canHover) document.querySelectorAll('.proj, .cell').forEach((el) => {
+function addTilt(el) {
   el.addEventListener('pointermove', (e) => {
     const r = el.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
@@ -95,7 +95,8 @@ if (canHover) document.querySelectorAll('.proj, .cell').forEach((el) => {
     el.style.setProperty('--my', ((y + 0.5) * 100).toFixed(1) + '%');
   });
   el.addEventListener('pointerleave', () => { el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg'); });
-});
+}
+if (canHover) document.querySelectorAll('.proj, .cell').forEach(addTilt);
 
 // "Explore in 3D": open the real GDS layout in the Tiny Tapeout 3D viewer (loads only on click)
 const gdsModal = document.getElementById('gdsModal'), gdsFrame = document.getElementById('gdsFrame'), gdsTitle = document.getElementById('gdsTitle');
@@ -132,69 +133,80 @@ if (ttFeature) {
   addEventListener('pageshow', () => document.querySelectorAll('.tt-wipe').forEach((w) => w.remove()));
 }
 
-/* ---------- live GitHub repos ----------
-   Every public, non-fork repo of the account shows up here on its own: push a new repo to GitHub and
-   it is on the site at the next visit. Repos already featured above are skipped. To keep a repo off
-   the site, give it the GitHub topic "hide-from-portfolio". Responses are cached for 30 min per
-   visitor so the public API rate limit (60 requests/hour) is never an issue. */
+/* ---------- projects synced with GitHub ----------
+   Every public, non-fork repo of the account becomes a project card in the Projects grid on its own:
+   push a new repo and it is on the site at the next visit. Hand-written cards (data-repo) keep their
+   text. All cards are sorted newest first by the repo's creation date and renumbered TO-001, TO-002…
+   To keep a repo off the site, give it the GitHub topic "hide-from-portfolio". Responses are cached
+   for 30 min per visitor so the public API limit (60 requests/hour) is never hit. */
 {
   const USER = 'fahim-islam15';
-  const SKIP = new Set(['vga_controller', '3x3-multipler', 'golomb_rice-style', 'tinycpu', 'portfolio', USER.toLowerCase()]);
+  const SKIP = new Set(['portfolio', USER.toLowerCase()]);
   const HIDE_TOPIC = 'hide-from-portfolio';
-  const PAGE = 6;
   const LANG = { Verilog: '#b2b7f8', SystemVerilog: '#dae1c2', VHDL: '#adb2cb', Python: '#3572a5', 'C++': '#f34b7d', C: '#8b8b8b',
     MATLAB: '#e16737', JavaScript: '#f1e05a', TypeScript: '#3178c6', HTML: '#e34c26', Tcl: '#e4cc98', 'Jupyter Notebook': '#da5b0b', Shell: '#89e051' };
-  const box = document.getElementById('ghLive'), grid = document.getElementById('ghRepos');
-  const meta = document.getElementById('ghMeta'), more = document.getElementById('ghMore');
+  const grid = document.querySelector('#projects .projects');
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pretty = (n) => n.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const ago = (iso) => {
-    const d = (Date.now() - new Date(iso)) / 864e5;
-    if (d < 1) return 'today'; if (d < 2) return 'yesterday'; if (d < 30) return Math.floor(d) + ' days ago';
-    if (d < 365) return Math.floor(d / 30) + ' mo ago'; return Math.floor(d / 365) + ' yr ago';
-  };
+  const seedOf = (n) => { let h = 7; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) % 997; return h + 3; };
+  const isNew = (r) => (Date.now() - new Date(r.created_at)) / 864e5 < 30;
   const card = (r) => {
-    const fresh = (Date.now() - new Date(r.created_at)) / 864e5 < 30;
-    const topics = (r.topics || []).slice(0, 4).map((t) => `<li>${esc(t)}</li>`).join('');
-    const lang = r.language ? `<span class="gh-lang" style="--c:${LANG[r.language] || '#a5b4fc'}"><i></i>${esc(r.language)}</span>` : '';
-    return `<article class="mini gh-card">
-      <span class="proj-id">GITHUB · UPDATED ${esc(ago(r.pushed_at).toUpperCase())}</span>
-      <h4>${esc(pretty(r.name))}${fresh ? '<span class="gh-new">NEW</span>' : ''}</h4>
-      <p>${esc(r.description || 'No description yet.')}</p>
-      ${topics ? `<ul class="chips">${topics}</ul>` : ''}
-      <div class="gh-foot">${lang}${r.stargazers_count ? `<span>★ ${r.stargazers_count}</span>` : ''}
-        <a href="${esc(r.html_url)}" target="_blank" rel="noopener">View repo →</a></div>
-    </article>`;
+    const tags = (r.topics && r.topics.length ? r.topics : [r.language].filter(Boolean)).slice(0, 4).map((t) => `<li>${esc(t)}</li>`).join('');
+    const lang = r.language ? `<span class="gh-lang" style="--c:${LANG[r.language] || '#a5b4fc'}"><i></i>${esc(r.language.toUpperCase())}</span>` : '';
+    const el = document.createElement('article');
+    el.className = 'proj reveal'; el.dataset.repo = r.name;
+    el.innerHTML = `<span class="bolt" style="top:10px;left:10px"></span><span class="bolt" style="top:10px;right:10px"></span>
+      <div class="thumb-wrap"><canvas class="thumb" data-seed="${seedOf(r.name)}"></canvas></div>
+      <div class="proj-body">
+        <span class="proj-id">TO-000 · GITHUB ${lang ? '· ' + lang : ''}</span>
+        <h3>${esc(pretty(r.name))}</h3>
+        <p>${esc(r.description || 'New project, details coming soon.')}</p>
+        ${tags ? `<ul class="chips">${tags}</ul>` : ''}
+        <div class="proj-links"><a class="proj-link" href="${esc(r.html_url)}" target="_blank" rel="noopener">View repo →</a></div>
+      </div>`;
+    return el;
   };
-  const render = (repos) => {
-    const list = repos
-      .filter((r) => !r.fork && !r.private && !SKIP.has(r.name.toLowerCase()) && !(r.topics || []).includes(HIDE_TOPIC))
-      .sort((a, b) => new Date(b.pushed_at) - new Date(a.pushed_at));
-    if (!list.length) return;
-    let shown = 0;
-    const step = () => {
-      grid.insertAdjacentHTML('beforeend', list.slice(shown, shown + PAGE).map(card).join(''));
-      shown = Math.min(list.length, shown + PAGE);
-      more.hidden = shown >= list.length;
-    };
-    step();
-    more.addEventListener('click', step);
-    meta.textContent = `${list.length} repos · synced live`;
-    box.hidden = false;
+  const apply = (repos) => {
+    if (!grid) return;
+    const byName = new Map(repos.map((r) => [r.name.toLowerCase(), r]));
+    const have = new Set([...grid.querySelectorAll('[data-repo]')].map((el) => el.dataset.repo.toLowerCase()));
+    repos
+      .filter((r) => !r.fork && !r.private && !SKIP.has(r.name.toLowerCase()) && !have.has(r.name.toLowerCase()) && !(r.topics || []).includes(HIDE_TOPIC))
+      .forEach((r) => {
+        const el = card(r); grid.appendChild(el);
+        if (canHover) addTilt(el);
+        const cv = el.querySelector('.thumb'); thumbs.push(cv);
+        requestAnimationFrame(() => drawDieThumb(cv, +cv.dataset.seed, { bright: 1.25, streak: 0.55 }));
+        io.observe(el);
+      });
+    // newest project first (by when its repo was created), then renumber
+    const date = (el) => { const r = byName.get((el.dataset.repo || '').toLowerCase()); return r ? new Date(r.created_at).getTime() : 0; };
+    const cards = [...grid.children].sort((a, b) => date(b) - date(a));
+    cards.forEach((el, i) => {
+      grid.appendChild(el);
+      const id = el.querySelector('.proj-id');
+      if (id) id.innerHTML = id.innerHTML.replace(/^TO-\d+/, 'TO-' + String(i + 1).padStart(3, '0'));
+      const r = byName.get((el.dataset.repo || '').toLowerCase());
+      const h = el.querySelector('h3');
+      if (r && isNew(r) && h && !h.querySelector('.gh-new')) h.insertAdjacentHTML('beforeend', '<span class="gh-new">NEW</span>');
+    });
   };
-  const KEY = 'gh-repos-v1', TTL = 30 * 60 * 1000;
+  const KEY = 'gh-repos-v2', TTL = 30 * 60 * 1000;
   let cached = null;
   try { cached = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { /* ignore */ }
-  if (cached && Date.now() - cached.t < TTL) render(cached.repos);
-  else if (box) {
-    fetch(`https://api.github.com/users/${USER}/repos?per_page=100&sort=pushed`, { headers: { Accept: 'application/vnd.github+json' } })
-      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+  if (cached && Date.now() - cached.t < TTL) apply(cached.repos);
+  else {
+    // the site's own cached endpoint (Vercel) first; straight from GitHub when that isn't there (local preview)
+    const get = (url, opts) => fetch(url, opts).then((res) => (res.ok ? res.json() : Promise.reject(res.status)));
+    get('/api/repos')
+      .then((d) => (Array.isArray(d) ? d : Promise.reject('bad')))
+      .catch(() => get(`https://api.github.com/users/${USER}/repos?per_page=100&sort=created`, { headers: { Accept: 'application/vnd.github+json' } }))
       .then((repos) => {
-        const slim = repos.map(({ name, description, html_url, language, stargazers_count, topics, fork, private: priv, pushed_at, created_at }) =>
-          ({ name, description, html_url, language, stargazers_count, topics, fork, private: priv, pushed_at, created_at }));
+        const slim = repos.map(({ name, description, html_url, language, topics, fork, private: priv, pushed_at, created_at }) =>
+          ({ name, description, html_url, language, topics, fork, private: priv, pushed_at, created_at }));
         try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), repos: slim })); } catch (e) { /* ignore */ }
-        render(slim);
+        apply(slim);
       })
-      .catch(() => { if (cached) render(cached.repos); });   // offline or rate-limited: fall back to the last copy, else stay hidden
+      .catch(() => { if (cached) apply(cached.repos); });   // offline or rate-limited: last copy, else the hand-written cards as they are
   }
 }
