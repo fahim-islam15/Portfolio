@@ -18,12 +18,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=67';
+} from './textures.js?v=69';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches && !/[?&]motion(&|=|$)/.test(location.search);   // ?motion forces full motion for testing
 
 const canvas = document.getElementById('chip');
 const hero = document.getElementById('hero');
@@ -1534,17 +1534,52 @@ const hud = {
 const setText = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
 const fmtLen = (mm) => mm >= 1 ? `${mm.toFixed(mm >= 10 ? 0 : 1)} mm` : mm * 1000 >= 1 ? `${(mm * 1000).toFixed(mm * 1000 >= 10 ? 0 : 1)} µm` : `${Math.round(mm * 1e6)} nm`;
 
-// fly-through between stages: the camera accelerates toward what it is looking at just before a cut,
-// and the next stage is entered from further back, decelerating into its first shot, so every cut
-// reads as one continuous forward move (wafer → litho → sim → pattern → layer stack)
-const FLY = [0.22, 0.31, 0.40, 0.52];
-function flyK(x) {
-  let f = 1;
-  for (const b of FLY) {
-    if (x < b) { const a = sstep(b - 0.036, b, x); f *= 1 - 0.4 * a * a; }       // push in, speeding up
-    else { const r = 1 - sstep(b, b + 0.045, x); f *= 1 + 1.0 * r * r; }          // arrive from behind, slowing down
+// stage cuts follow the process, like a real litho flow, one zoom into the next:
+//   wafer  → dive onto the die under the tool → enter the scanner from the top, down the light path
+//   litho  → ride the exposure light down onto the wafer spot → that spot opens up as the simulated pattern
+//   sim    → drop into the simulated pattern → the same pattern, now printed for real
+//   pattern → push into the patterned surface → it becomes the top of the layer stack
+// Before a cut the camera turns to look straight down its "axis" (gravity, or the light axis inside the
+// scanner) and closes in on the linking detail; after the cut it starts high on that same axis and
+// settles down and tilts into the new stage's shot, so the motion reads as one continuous zoom.
+const CUTMOVES = [
+  { b: 0.22, leave: 'wafer', enter: 'litho' },
+  { b: 0.31, leave: 'litho', enter: 'sim' },
+  { b: 0.40, leave: 'sim', enter: 'pattern' },
+  { b: 0.52, leave: 'pattern', enter: 'stack' },
+];
+const WORLD_UP = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3(), _ax0 = new THREE.Vector3(), _ax1 = new THREE.Vector3(), _tgt = new THREE.Vector3();
+function stageAxis(name, out) {
+  if (name === 'litho') {                      // the scanner's optical axis (light travels down it)
+    litho.axis.updateWorldMatrix(true, false);
+    litho.axis.localToWorld(_ax0.set(0, 0, 0)); litho.axis.localToWorld(_ax1.set(0, 1, 0));
+    return out.subVectors(_ax1, _ax0).normalize();
   }
-  return f;
+  return out.copy(WORLD_UP);
+}
+function turnToAxis(dir, axis, k) {           // keep a hint of the old heading so lookAt never degenerates
+  _ax1.copy(dir).addScaledVector(axis, -dir.dot(axis)).multiplyScalar(0.07).add(axis).normalize();
+  dir.lerp(_ax1, k).normalize();
+}
+// look/dir are modified in place; returns the new camera distance. `target` = linking detail of the stage being left.
+function cutMove(x, look, dir, d, target) {
+  if (reduceMotion) return d;
+  for (const c of CUTMOVES) {
+    if (x < c.b && x > c.b - 0.045) {         // leaving: line up on the axis and close in on the detail
+      const a = sstep(c.b - 0.045, c.b, x);
+      if (target) look.lerp(target, sstep(0, 0.75, a));
+      // the wafer keeps its angle (the e-beam column hangs right above the die); pattern already tilts to the stack
+      const turn = c.leave !== 'wafer' && c.enter !== 'stack';
+      if (turn) turnToAxis(dir, stageAxis(c.leave, _ax), sstep(0, 0.8, a));
+      return d * lerp(1, c.leave === 'wafer' ? 0.22 : 0.06, Math.pow(a, 1.5));
+    }
+    if (x >= c.b && x < c.b + 0.055) {        // entering: start high on the axis, come down and tilt into the shot
+      const r = 1 - sstep(c.b, c.b + 0.055, x);
+      if (c.enter !== 'stack') turnToAxis(dir, stageAxis(c.enter, _ax), r);
+      return d * (1 + 1.5 * r * r);
+    }
+  }
+  return d;
 }
 
 function scrollP() {
@@ -1602,10 +1637,11 @@ function frame(now) {
   const aspect = W / H;
   const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
   const dive = sstep(0.84, 0.868, sp);                        // fly into the stack before the cut inside the chip
-  const dist = cam.dist * fit * lerp(1, 0.32, dive * dive) * flyK(sp);
-  camera.position.copy(cam.target).addScaledVector(dir, dist);
+  const camT = _tgt.copy(cam.target);
+  const dist = cutMove(sp, camT, dir, cam.dist * fit * lerp(1, 0.32, dive * dive), camT);
+  camera.position.copy(camT).addScaledVector(dir, dist);
   camera.near = dist * 0.02; camera.far = dist * 60 + 4000;
-  camera.lookAt(cam.target);
+  camera.lookAt(camT);
   const shift = aspect > 1.1 ? 0.13 * sstep(0.06, 0.12, p) * (1 - 0.45 * sstep(0.8, 0.95, p)) : 0;
   if (shift > 0.001) camera.setViewOffset(W, H, -W * shift, 0, W, H); else camera.clearViewOffset();
   camera.updateProjectionMatrix();
@@ -1831,8 +1867,13 @@ function frame(now) {
       scene.fog.color.copy(INK).lerp(STUDIO, gray);
       flash = Math.max(fE, fD);
     }
-    const fk = flyK(pRaw);
-    if (fk !== 1) { camera.position.sub(look).multiplyScalar(fk).add(look); cd *= fk; }
+    {
+      // linking detail of each stage: the exposure spot under the scanner, else the centre of the shot
+      const tg = lensMode ? litho.axis.localToWorld(_q2.set(0, 1.2, 0)) : null;
+      const cdir = camera.position.clone().sub(look).normalize();
+      cd = cutMove(pRaw, look, cdir, cd, tg);
+      camera.position.copy(look).addScaledVector(cdir, cd);
+    }
     camera.lookAt(look);
     camera.near = cd * 0.02; camera.far = cd * 60 + 50; camera.updateProjectionMatrix();
     if (flash > 0.001) scene.fog.color.lerp(INK, flash);
