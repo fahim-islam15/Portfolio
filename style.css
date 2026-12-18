@@ -531,3 +531,4 @@ button.proj-link:hover { background: rgba(120,190,255,.15); border-color: #a5c8f
 .gh-lang { display: inline-flex; align-items: center; gap: 6px; }
 .gh-lang i { width: 9px; height: 9px; border-radius: 50%; background: var(--c, #a5b4fc); }
 .gh-new { font-family: var(--mono); font-size: 10px; color: #0c1118; background: #4ade80; border-radius: 4px; padding: 1px 6px; margin-left: 8px; vertical-align: 2px; }
+.tt-feature[hidden] { display: none; }   /* Tiny Tapeout feature hidden for now: remove "hidden" in index.html to bring it back */
