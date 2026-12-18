@@ -18,7 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=65';
+} from './textures.js?v=66';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1406,11 +1406,11 @@ const xfade = new ShaderPass({
       vec4 cur = texture2D(tDiffuse, vUv);
       if (uT < 0.999) {
         float e = uT * uT * (3.0 - 2.0 * uT);            // eased progress
-        float w = smoothstep(0.15, 0.85, uT);              // weight of the new stage
-        float blur = 0.05 * sin(3.14159 * uT);             // motion blur peaks mid-move
+        float w = smoothstep(0.05, 0.9, uT);              // weight of the new stage
+        float blur = 0.018 * sin(3.14159 * uT);             // motion blur peaks mid-move
         // push in: the old shot keeps flying toward you; pull back: the new shot starts magnified and eases out
-        float zOld = uDir > 0.0 ? mix(1.0, 1.45, e) : 1.0;
-        float zNew = uDir > 0.0 ? mix(1.08, 1.0, e) : mix(1.4, 1.0, e);
+        float zOld = uDir > 0.0 ? mix(1.0, 1.12, e) : 1.0;
+        float zNew = uDir > 0.0 ? 1.0 : mix(1.3, 1.0, e);
         float m = abs(uDir);                               // 0 = plain dissolve (reduced motion)
         zOld = mix(1.0, zOld, m); zNew = mix(1.0, zNew, m); blur *= m;
         vec3 a = zb(tPrev, vUv, zOld, blur * (uDir > 0.0 ? 1.4 : 0.6));
@@ -1534,6 +1534,19 @@ const hud = {
 const setText = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
 const fmtLen = (mm) => mm >= 1 ? `${mm.toFixed(mm >= 10 ? 0 : 1)} mm` : mm * 1000 >= 1 ? `${(mm * 1000).toFixed(mm * 1000 >= 10 ? 0 : 1)} µm` : `${Math.round(mm * 1e6)} nm`;
 
+// fly-through between stages: the camera accelerates toward what it is looking at just before a cut,
+// and the next stage is entered from further back, decelerating into its first shot, so every cut
+// reads as one continuous forward move (wafer → litho → sim → pattern → layer stack)
+const FLY = [0.22, 0.31, 0.40, 0.52];
+function flyK(x) {
+  let f = 1;
+  for (const b of FLY) {
+    if (x < b) { const a = sstep(b - 0.024, b, x); f *= 1 - 0.55 * a * a; }       // push in, speeding up
+    else { const r = 1 - sstep(b, b + 0.032, x); f *= 1 + 1.6 * r * r; }          // arrive from behind, slowing down
+  }
+  return f;
+}
+
 function scrollP() {
   const r = hero.getBoundingClientRect();
   const range = r.height - innerHeight;
@@ -1589,7 +1602,7 @@ function frame(now) {
   const aspect = W / H;
   const fit = aspect < 1 ? Math.min(2.1, 0.95 / aspect) : 1;
   const dive = sstep(0.84, 0.868, sp);                        // fly into the stack before the cut inside the chip
-  const dist = cam.dist * fit * lerp(1, 0.32, dive * dive);
+  const dist = cam.dist * fit * lerp(1, 0.32, dive * dive) * flyK(sp);
   camera.position.copy(cam.target).addScaledVector(dir, dist);
   camera.near = dist * 0.02; camera.far = dist * 60 + 4000;
   camera.lookAt(cam.target);
@@ -1817,6 +1830,8 @@ function frame(now) {
       scene.fog.color.copy(INK).lerp(STUDIO, gray);
       flash = Math.max(fE, fD);
     }
+    const fk = flyK(pRaw);
+    if (fk !== 1) { camera.position.sub(look).multiplyScalar(fk).add(look); cd *= fk; }
     camera.lookAt(look);
     camera.near = cd * 0.02; camera.far = cd * 60 + 50; camera.updateProjectionMatrix();
     if (flash > 0.001) scene.fog.color.lerp(INK, flash);
@@ -1848,7 +1863,7 @@ function frame(now) {
     xfade.uniforms.uDir.value = reduceMotion ? 0 : (key > stageKey ? deeper : -deeper);
   }
   stageKey = key;
-  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 900), 0, 1);
+  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 600), 0, 1);
   xfade.uniforms.uT.value = fadeT;
   xfade.capture = fadeT >= 1 && CUTS.some((c) => Math.abs(pRaw - c) < 0.035);
   if (xfade.capture) capAt = now;
