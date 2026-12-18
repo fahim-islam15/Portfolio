@@ -2,7 +2,7 @@
    PAGE UI: nav, reveals, copper design-flow trace, clock progress bar,
    photographic die-shot thumbnails. (The 3D hero lives in scene.js.)
    ===================================================================== */
-import { drawDieThumb } from './textures.js?v=69';
+import { drawDieThumb } from './textures.js?v=71';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nav = document.getElementById('nav');
@@ -130,4 +130,71 @@ if (ttFeature) {
     setTimeout(() => { location.href = ttFeature.href; }, 720);
   });
   addEventListener('pageshow', () => document.querySelectorAll('.tt-wipe').forEach((w) => w.remove()));
+}
+
+/* ---------- live GitHub repos ----------
+   Every public, non-fork repo of the account shows up here on its own: push a new repo to GitHub and
+   it is on the site at the next visit. Repos already featured above are skipped. To keep a repo off
+   the site, give it the GitHub topic "hide-from-portfolio". Responses are cached for 30 min per
+   visitor so the public API rate limit (60 requests/hour) is never an issue. */
+{
+  const USER = 'fahim-islam15';
+  const SKIP = new Set(['vga_controller', '3x3-multipler', 'golomb_rice-style', 'tinycpu', 'portfolio', USER.toLowerCase()]);
+  const HIDE_TOPIC = 'hide-from-portfolio';
+  const PAGE = 6;
+  const LANG = { Verilog: '#b2b7f8', SystemVerilog: '#dae1c2', VHDL: '#adb2cb', Python: '#3572a5', 'C++': '#f34b7d', C: '#8b8b8b',
+    MATLAB: '#e16737', JavaScript: '#f1e05a', TypeScript: '#3178c6', HTML: '#e34c26', Tcl: '#e4cc98', 'Jupyter Notebook': '#da5b0b', Shell: '#89e051' };
+  const box = document.getElementById('ghLive'), grid = document.getElementById('ghRepos');
+  const meta = document.getElementById('ghMeta'), more = document.getElementById('ghMore');
+  const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pretty = (n) => n.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const ago = (iso) => {
+    const d = (Date.now() - new Date(iso)) / 864e5;
+    if (d < 1) return 'today'; if (d < 2) return 'yesterday'; if (d < 30) return Math.floor(d) + ' days ago';
+    if (d < 365) return Math.floor(d / 30) + ' mo ago'; return Math.floor(d / 365) + ' yr ago';
+  };
+  const card = (r) => {
+    const fresh = (Date.now() - new Date(r.created_at)) / 864e5 < 30;
+    const topics = (r.topics || []).slice(0, 4).map((t) => `<li>${esc(t)}</li>`).join('');
+    const lang = r.language ? `<span class="gh-lang" style="--c:${LANG[r.language] || '#a5b4fc'}"><i></i>${esc(r.language)}</span>` : '';
+    return `<article class="mini gh-card">
+      <span class="proj-id">GITHUB · UPDATED ${esc(ago(r.pushed_at).toUpperCase())}</span>
+      <h4>${esc(pretty(r.name))}${fresh ? '<span class="gh-new">NEW</span>' : ''}</h4>
+      <p>${esc(r.description || 'No description yet.')}</p>
+      ${topics ? `<ul class="chips">${topics}</ul>` : ''}
+      <div class="gh-foot">${lang}${r.stargazers_count ? `<span>★ ${r.stargazers_count}</span>` : ''}
+        <a href="${esc(r.html_url)}" target="_blank" rel="noopener">View repo →</a></div>
+    </article>`;
+  };
+  const render = (repos) => {
+    const list = repos
+      .filter((r) => !r.fork && !r.private && !SKIP.has(r.name.toLowerCase()) && !(r.topics || []).includes(HIDE_TOPIC))
+      .sort((a, b) => new Date(b.pushed_at) - new Date(a.pushed_at));
+    if (!list.length) return;
+    let shown = 0;
+    const step = () => {
+      grid.insertAdjacentHTML('beforeend', list.slice(shown, shown + PAGE).map(card).join(''));
+      shown = Math.min(list.length, shown + PAGE);
+      more.hidden = shown >= list.length;
+    };
+    step();
+    more.addEventListener('click', step);
+    meta.textContent = `${list.length} repos · synced live`;
+    box.hidden = false;
+  };
+  const KEY = 'gh-repos-v1', TTL = 30 * 60 * 1000;
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { /* ignore */ }
+  if (cached && Date.now() - cached.t < TTL) render(cached.repos);
+  else if (box) {
+    fetch(`https://api.github.com/users/${USER}/repos?per_page=100&sort=pushed`, { headers: { Accept: 'application/vnd.github+json' } })
+      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+      .then((repos) => {
+        const slim = repos.map(({ name, description, html_url, language, stargazers_count, topics, fork, private: priv, pushed_at, created_at }) =>
+          ({ name, description, html_url, language, stargazers_count, topics, fork, private: priv, pushed_at, created_at }));
+        try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), repos: slim })); } catch (e) { /* ignore */ }
+        render(slim);
+      })
+      .catch(() => { if (cached) render(cached.repos); });   // offline or rate-limited: fall back to the last copy, else stay hidden
+  }
 }
