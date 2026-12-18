@@ -18,7 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=71';
+} from './textures.js?v=72';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1563,7 +1563,7 @@ function turnToAxis(dir, axis, k) {           // keep a hint of the old heading 
 }
 // look/dir are modified in place; returns the new camera distance. `target` = linking detail of the stage being left.
 function cutMove(x, look, dir, d, target) {
-  if (reduceMotion) return d;
+  // scroll-driven, so it plays for everyone (also with "reduce motion"): it only moves while the visitor scrolls
   for (const c of CUTMOVES) {
     if (x < c.b && x > c.b - 0.045) {         // leaving: line up on the axis and close in on the detail
       const a = sstep(c.b - 0.045, c.b, x);
@@ -1905,7 +1905,7 @@ function frame(now) {
     xfade.uniforms.uDir.value = reduceMotion ? 0 : (key > stageKey ? deeper : -deeper);
   }
   stageKey = key;
-  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 950), 0, 1);
+  const fadeT = clamp((now - cutAt) / 950, 0, 1);
   xfade.uniforms.uT.value = fadeT;
   xfade.capture = fadeT >= 1 && CUTS.some((c) => Math.abs(pRaw - c) < 0.035);
   if (xfade.capture) capAt = now;
