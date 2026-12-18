@@ -18,7 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=63';
+} from './textures.js?v=65';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1387,80 +1387,58 @@ bokeh.enabled = false;
 composer.addPass(bokeh);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-// survival-horror mood: cold desaturated grade, drifting haze, heavy vignette that tightens with
-// the heartbeat, failing emergency lights, a rotating red alarm beacon, signal tears and lens
-// fringing while you "run" (scroll fast). Original look: no game assets or symbols.
-const mood = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uFlicker: { value: 1 }, uAlarm: { value: 0 }, uRun: { value: 0 },
-    uBeat: { value: 0 }, uTear: { value: 0 }, tPrev: { value: null }, uMix: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
+// crossfade between stages: while the scroll is close to a cut, keep a copy of the frame; when the cut
+// happens, stop copying and dissolve that held frame into the new stage (instead of dipping to black)
+const prevRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+const xfade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, tPrev: { value: prevRT.texture }, uT: { value: 1 }, uDir: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse, tPrev; uniform float uTime, uFlicker, uAlarm, uRun, uBeat, uTear, uMix; uniform vec2 uRes;
-    varying vec2 vUv;
-    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-    float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+    uniform sampler2D tDiffuse, tPrev; uniform float uT, uDir; varying vec2 vUv;
+    // radial (zoom) blur: a few taps toward the centre
+    vec3 zb(sampler2D t, vec2 uv, float z, float b){
+      vec2 q = 0.5 + (uv - 0.5) / z, d = (q - 0.5) * b;
+      vec3 c = vec3(0.0);
+      for (int i = 0; i < 6; i++) c += texture2D(t, q - d * float(i) / 5.0).rgb;
+      return c / 6.0;
+    }
     void main(){
-      vec2 uv = vUv;
-      // signal tear: a few horizontal bands slip sideways for a moment
-      float band = floor(uv.y * 48.0);
-      float tear = step(0.82, hash(vec2(band, floor(uTime * 24.0)))) * uTear;
-      uv.x += (hash(vec2(band, uTime)) - 0.5) * 0.06 * tear;
-      vec2 c = uv - 0.5;
-      float asp = uRes.x / uRes.y;
-      float d = length(c * vec2(asp, 1.0)) / length(vec2(asp, 1.0) * 0.5);
-      vec2 off = c * (0.004 + 0.008 * uRun) + vec2(0.004 * tear, 0.0);
-      vec3 col = vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
-      // stage cuts: dissolve from the held last frame of the previous stage (slight zoom as it fades)
-      if (uMix > 0.001) col = mix(col, texture2D(tPrev, 0.5 + (uv - 0.5) * (1.0 - 0.06 * (1.0 - uMix))).rgb, uMix);
-      // cold, drained grade: pull colour out, sink the blacks, tint shadows green-teal
-      float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, vec3(lum), 0.38);
-      col = pow(max(col, 0.0), vec3(1.12));
-      col *= mix(vec3(0.80, 0.98, 0.92), vec3(1.04, 1.0, 0.95), smoothstep(0.0, 0.6, lum));
-      // low drifting haze
-      float fog = vnoise(uv * vec2(3.0 * asp, 3.0) + vec2(uTime * 0.05, uTime * 0.02)) * 0.6
-                + vnoise(uv * vec2(7.0 * asp, 7.0) - vec2(uTime * 0.09, 0.0)) * 0.4;
-      col += vec3(0.05, 0.07, 0.065) * fog * smoothstep(0.15, 1.0, 1.0 - uv.y + 0.3);
-      // vignette closes in a little on every heartbeat
-      float vig = smoothstep(1.1 - 0.08 * uBeat, 0.25, d);
-      col *= mix(1.0, vig, 0.72);
-      col *= uFlicker;                                                    // failing emergency lights
-      // rotating red alarm beacon sweeping round the frame edge, plus a steady red wash
-      float ang = atan(c.y, c.x * asp);
-      float sweep = pow(max(cos(ang - uTime * 2.4), 0.0), 6.0);
-      col += vec3(0.62, 0.03, 0.02) * uAlarm * smoothstep(0.35, 1.05, d) * (0.45 + 1.1 * sweep);
-      col += (hash(uv * uRes + fract(uTime * 7.13) * 91.0) - 0.5) * 0.07; // film grain
-      col *= 0.97 + 0.03 * sin(uv.y * uRes.y * 1.6 + uTime * 6.0);        // monitor scan lines
-      gl_FragColor = vec4(col, 1.0);
+      vec4 cur = texture2D(tDiffuse, vUv);
+      if (uT < 0.999) {
+        float e = uT * uT * (3.0 - 2.0 * uT);            // eased progress
+        float w = smoothstep(0.15, 0.85, uT);              // weight of the new stage
+        float blur = 0.05 * sin(3.14159 * uT);             // motion blur peaks mid-move
+        // push in: the old shot keeps flying toward you; pull back: the new shot starts magnified and eases out
+        float zOld = uDir > 0.0 ? mix(1.0, 1.45, e) : 1.0;
+        float zNew = uDir > 0.0 ? mix(1.08, 1.0, e) : mix(1.4, 1.0, e);
+        float m = abs(uDir);                               // 0 = plain dissolve (reduced motion)
+        zOld = mix(1.0, zOld, m); zNew = mix(1.0, zNew, m); blur *= m;
+        vec3 a = zb(tPrev, vUv, zOld, blur * (uDir > 0.0 ? 1.4 : 0.6));
+        vec3 b = zb(tDiffuse, vUv, zNew, blur);
+        cur.rgb = mix(a, b, w);
+      }
+      gl_FragColor = cur;
     }`,
 });
-composer.addPass(mood);
-// crossfade between stages: while the scroll is close to a cut, keep a copy of the frame (before the
-// mood pass); when the cut happens, stop copying and dissolve that held frame into the new stage
-const prevRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+composer.addPass(xfade);
 const copyQuad = new FullScreenQuad(new THREE.ShaderMaterial({
   uniforms: { t: { value: null } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }',
   depthTest: false, depthWrite: false,
 }));
-mood.uniforms.tPrev.value = prevRT.texture;
-mood.capture = false;
-const moodRender = mood.render.bind(mood);
-mood.render = (r, wb, rb, dt, mask) => {
-  if (mood.capture) {
+xfade.capture = false;
+const xfadeRender = xfade.render.bind(xfade);
+xfade.render = (r, wb, rb, dt, mask) => {
+  if (xfade.capture) {
     if (prevRT.width !== rb.width || prevRT.height !== rb.height) prevRT.setSize(rb.width, rb.height);
     copyQuad.material.uniforms.t.value = rb.texture;
     const old = r.getRenderTarget(); r.setRenderTarget(prevRT); copyQuad.render(r); r.setRenderTarget(old);
   }
-  moodRender(r, wb, rb, dt, mask);
+  xfadeRender(r, wb, rb, dt, mask);
 };
 let stageKey = -1, cutAt = -1e9, capAt = -1e9;
 const CUTS = [0.10, 0.22, 0.31, 0.40, 0.52, 0.89];
-let flickEnd = 0, nextFlick = performance.now() + 3500, runK = 0, runPhase = 0, beatPhase = 0, tearEnd = 0, nextTear = performance.now() + 6000;
-const ecg = document.getElementById('hudEcg'), ecgCtx = ecg && ecg.getContext('2d'), ecgBuf = new Float32Array(90), bpmEl = document.getElementById('hudBpm');
-let ecgHead = 0, ecgAcc = 0, bpmShown = 0;
 
 let W = 0, H = 0;
 function resize(force) {
@@ -1469,7 +1447,6 @@ function resize(force) {
   W = w; H = h;
   renderer.setSize(W, H, false);
   composer.setSize(W, H);
-  mood.uniforms.uRes.value.set(W, H);
   // portrait phones: the close-up stages (CPU, litho, sim, patterning, inside) widen the view so the subject
   // fits the narrow width; the wafer/stack stages already pull the camera back instead (see `fit`)
   const aspect = W / H, FIT = 0.8;
@@ -1591,8 +1568,6 @@ function frame(now) {
   const rawDt = now - last;
   const dt = Math.min(64, rawDt); last = now;
   const tp = scrollP();
-  // how fast the visitor is "running" through the story (scroll speed), smoothed
-  runK += (clamp(Math.abs(tp - sp) * 55, 0, 1) - runK) * (1 - Math.exp(-dt / 220));
   sp = reduceMotion ? tp : sp + (tp - sp) * (1 - Math.exp(-dt / 140));
   if (Math.abs(tp - sp) < 1e-6) sp = tp;
   if (hero.getBoundingClientRect().bottom <= 0) return;
@@ -1763,7 +1738,7 @@ function frame(now) {
   graph.mesh.visible = false;   // heat-map graph stays removed; the inspection beams are back
   const preMode = cpuMode || lensMode || simMode || patMode;
   if (preMode || pRaw >= 0.22) column.visible = heroBeam.visible = heroGlow.visible = false;   // e-beam only over the wafer
-  const bump = () => 0;   // stage cuts now crossfade (see mood pass) instead of dipping to black
+  const bump = () => 0;   // stage cuts now crossfade (see xfade pass) instead of dipping to black
   const fA = bump(0.085, 0.115), fB = bump(0.205, 0.235), fC = bump(0.295, 0.325), fE = bump(0.385, 0.415), fD = bump(0.51, 0.532);   // CPU→wafer, wafer→litho, litho→sim, sim→pattern, pattern→stack
   cpu.g.visible = cpuMode; litho.root.visible = lensMode; pattern.root.visible = patMode; simStage.root.visible = simMode;
   if (simUI) simUI.style.opacity = simMode ? (sstep(0.315, 0.335, pRaw) * (1 - sstep(0.385, 0.40, pRaw))).toFixed(3) : '0';
@@ -1864,53 +1839,19 @@ function frame(now) {
     bokeh.uniforms.maxblur.value = 0.011 * dofK;
   }
 
-  // ---- survival-horror mood + running camera ----
-  mood.uniforms.uTime.value = now * 0.001;
   // stage crossfade
   const key = inMode ? 6 : cpuMode ? 0 : pRaw < 0.22 ? 1 : lensMode ? 2 : simMode ? 3 : patMode ? 4 : 5;
-  if (stageKey !== -1 && key !== stageKey && now - capAt < 200) cutAt = now;   // only fade from a fresh held frame
-  stageKey = key;
-  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 650), 0, 1);
-  mood.uniforms.uMix.value = 1 - fadeT * fadeT * (3 - 2 * fadeT);
-  mood.capture = fadeT >= 1 && CUTS.some((c) => Math.abs(pRaw - c) < 0.035);
-  if (mood.capture) capAt = now;
-  // heartbeat: resting ~64 bpm, climbs toward ~150 while you run
-  const bpm = 64 + 86 * runK;
-  beatPhase += dt * bpm / 60000;
-  const bp = beatPhase % 1;
-  const beat = Math.exp(-Math.pow((bp - 0.05) / 0.035, 2)) + 0.6 * Math.exp(-Math.pow((bp - 0.2) / 0.04, 2));
-  if (!reduceMotion) {
-    runPhase += dt * (0.006 + 0.014 * runK);
-    camera.rotateX(Math.sin(runPhase * 2) * 0.009 * runK + beat * 0.0012);   // footstep bob + pulse
-    camera.rotateZ(Math.sin(runPhase) * 0.013 * runK);                      // shoulder sway
-    camera.rotateY(Math.sin(runPhase * 0.5 + 1.3) * 0.005 * runK);
-    if (now > nextFlick) {                                                  // lights fail, sometimes twice
-      flickEnd = now + 70 + Math.random() * 300;
-      nextFlick = Math.random() < 0.35 ? flickEnd + 120 + Math.random() * 160 : now + 3000 + Math.random() * 6000;
-    }
-    mood.uniforms.uFlicker.value = now < flickEnd ? 0.35 + Math.random() * 0.45 : 1;
-    if (now > nextTear) { tearEnd = now + 80 + Math.random() * 140; nextTear = now + 5000 + Math.random() * 9000; }
-    mood.uniforms.uTear.value = now < tearEnd ? 1 : 0;
-    mood.uniforms.uAlarm.value = 0.2 + 0.3 * runK;
-    mood.uniforms.uRun.value = runK;
-    mood.uniforms.uBeat.value = beat;
-  } else { mood.uniforms.uFlicker.value = 1; mood.uniforms.uAlarm.value = 0.08; mood.uniforms.uRun.value = 0; mood.uniforms.uBeat.value = 0; mood.uniforms.uTear.value = 0; }
-  // HUD ECG trace
-  if (ecgCtx) {
-    ecgAcc += dt;
-    while (ecgAcc > 22) { ecgAcc -= 22; ecgBuf[ecgHead] = beat; ecgHead = (ecgHead + 1) % ecgBuf.length; }
-    const w = ecg.width, h = ecg.height, hot = runK > 0.45;
-    ecgCtx.clearRect(0, 0, w, h);
-    ecgCtx.strokeStyle = hot ? '#ff4d4d' : '#7dffb0'; ecgCtx.lineWidth = 1.5; ecgCtx.shadowColor = ecgCtx.strokeStyle; ecgCtx.shadowBlur = 4;
-    ecgCtx.beginPath();
-    for (let i = 0; i < ecgBuf.length; i++) {
-      const v = ecgBuf[(ecgHead + i) % ecgBuf.length], x = (i / (ecgBuf.length - 1)) * w, y = h * 0.62 - v * h * 0.5;
-      i ? ecgCtx.lineTo(x, y) : ecgCtx.moveTo(x, y);
-    }
-    ecgCtx.stroke();
-    const b = Math.round(bpm);
-    if (bpmEl && b !== bpmShown) { bpmShown = b; bpmEl.textContent = b + ' BPM'; bpmEl.parentElement.classList.toggle('hot', hot); }
+  if (stageKey !== -1 && key !== stageKey && now - capAt < 200) {              // only move from a fresh held frame
+    cutAt = now;
+    // CPU die → whole wafer pulls back; every later cut goes deeper. Scrolling up reverses the move.
+    const deeper = Math.min(key, stageKey) >= 1 ? 1 : -1;
+    xfade.uniforms.uDir.value = reduceMotion ? 0 : (key > stageKey ? deeper : -deeper);
   }
+  stageKey = key;
+  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 900), 0, 1);
+  xfade.uniforms.uT.value = fadeT;
+  xfade.capture = fadeT >= 1 && CUTS.some((c) => Math.abs(pRaw - c) < 0.035);
+  if (xfade.capture) capAt = now;
   composer.render();
   adaptDpr(rawDt);
 
@@ -1937,4 +1878,4 @@ function frame(now) {
 
 if (loader) { loader.classList.add('done'); setTimeout(() => loader.remove(), 900); }
 requestAnimationFrame(frame);
-if (/[?&]debug(&|=|$)/.test(location.search)) window.__dbg = { renderer, scene, lite, getDpr: () => dpr, mood };   // open with ?debug to inspect render stats
+if (/[?&]debug(&|=|$)/.test(location.search)) window.__dbg = { renderer, scene, lite, getDpr: () => dpr, xfade };   // open with ?debug to inspect render stats
