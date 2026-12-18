@@ -18,7 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getTextures, rng, DIE_MM, PITCH_MM, WAFER_R, BLOCKS, BLOCK_W, BLOCK_H, CELL_MM, STACK_BUV,
-} from './textures.js?v=66';
+} from './textures.js?v=67';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -1541,8 +1541,8 @@ const FLY = [0.22, 0.31, 0.40, 0.52];
 function flyK(x) {
   let f = 1;
   for (const b of FLY) {
-    if (x < b) { const a = sstep(b - 0.024, b, x); f *= 1 - 0.55 * a * a; }       // push in, speeding up
-    else { const r = 1 - sstep(b, b + 0.032, x); f *= 1 + 1.6 * r * r; }          // arrive from behind, slowing down
+    if (x < b) { const a = sstep(b - 0.036, b, x); f *= 1 - 0.4 * a * a; }       // push in, speeding up
+    else { const r = 1 - sstep(b, b + 0.045, x); f *= 1 + 1.0 * r * r; }          // arrive from behind, slowing down
   }
   return f;
 }
@@ -1799,10 +1799,11 @@ function frame(now) {
     } else if (simMode) {
       // simulate before printing: the pattern rises as a glowing wireframe; optimise source → mask → wavefront
       const q = sstep(0.31, 0.40, pRaw), e = q * q * (3 - 2 * q);
-      simStage.mat.uniforms.uRise.value = sstep(0.05, 0.35, q);
+      simStage.mat.uniforms.uRise.value = lerp(0.3, 1, sstep(0, 0.3, q));   // already partly risen on arrival, no empty frame
       simStage.mat.uniforms.uOpt.value = sstep(0.4, 0.95, q);
       simStage.mat.uniforms.uTime.value = now * 0.001;
-      simStage.pm.opacity = sstep(0.2, 0.4, q); simStage.lm.opacity = 0.18 * sstep(0.2, 0.4, q); simStage.cm.opacity = 0.7 * sstep(0.05, 0.2, q);
+      const vis = lerp(0.35, 1, sstep(0, 0.3, q));
+      simStage.pm.opacity = vis; simStage.lm.opacity = 0.18 * vis; simStage.cm.opacity = 0.7 * lerp(0.5, 1, sstep(0, 0.2, q));
       simStage.points.position.y = (reduceMotion ? 0 : Math.sin(now * 0.0008) * 1.5) + q * 6;
       simBtns.forEach((b, i) => b.classList.toggle('on', q > 0.42 + i * 0.17));
       look.set(SIM_AT.x, 6, SIM_AT.z - 6);
@@ -1863,7 +1864,7 @@ function frame(now) {
     xfade.uniforms.uDir.value = reduceMotion ? 0 : (key > stageKey ? deeper : -deeper);
   }
   stageKey = key;
-  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 600), 0, 1);
+  const fadeT = clamp((now - cutAt) / (reduceMotion ? 250 : 950), 0, 1);
   xfade.uniforms.uT.value = fadeT;
   xfade.capture = fadeT >= 1 && CUTS.some((c) => Math.abs(pRaw - c) < 0.035);
   if (xfade.capture) capAt = now;
